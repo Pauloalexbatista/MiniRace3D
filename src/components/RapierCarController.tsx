@@ -200,12 +200,14 @@ const CLASS_HANDLING: Record<CarClass, {
   yawGripHeadroom: number;
   offTrackGripDrop: number;
   scrubDrag: number;
+  aeroDragCoeff: number;
+  aeroBrakeAt300: number;
 }> = {
-  f1:    { baseMaxLatAccel: 30, aeroLatAccelAt300: 22, yawGripHeadroom: 1.04, offTrackGripDrop: 0.12, scrubDrag: 0.45 },
-  fe:    { baseMaxLatAccel: 26, aeroLatAccelAt300: 14, yawGripHeadroom: 1.08, offTrackGripDrop: 0.09, scrubDrag: 0.35 },
-  gt:    { baseMaxLatAccel: 22, aeroLatAccelAt300: 8,  yawGripHeadroom: 1.18, offTrackGripDrop: 0.09, scrubDrag: 0.35 },
-  rally: { baseMaxLatAccel: 19, aeroLatAccelAt300: 3,  yawGripHeadroom: 1.58, offTrackGripDrop: 0.04, scrubDrag: 0.22 },
-  drift: { baseMaxLatAccel: 16, aeroLatAccelAt300: 2,  yawGripHeadroom: 2.15, offTrackGripDrop: 0.07, scrubDrag: 0.16 },
+  f1:    { baseMaxLatAccel: 30, aeroLatAccelAt300: 22, yawGripHeadroom: 1.04, offTrackGripDrop: 0.12, scrubDrag: 0.45, aeroDragCoeff: 0.00072, aeroBrakeAt300: 11.5 },
+  fe:    { baseMaxLatAccel: 26, aeroLatAccelAt300: 14, yawGripHeadroom: 1.08, offTrackGripDrop: 0.09, scrubDrag: 0.35, aeroDragCoeff: 0.00055, aeroBrakeAt300: 7.5 },
+  gt:    { baseMaxLatAccel: 22, aeroLatAccelAt300: 8,  yawGripHeadroom: 1.18, offTrackGripDrop: 0.09, scrubDrag: 0.35, aeroDragCoeff: 0.00040, aeroBrakeAt300: 4.0 },
+  rally: { baseMaxLatAccel: 19, aeroLatAccelAt300: 3,  yawGripHeadroom: 1.58, offTrackGripDrop: 0.04, scrubDrag: 0.22, aeroDragCoeff: 0.00038, aeroBrakeAt300: 1.5 },
+  drift: { baseMaxLatAccel: 16, aeroLatAccelAt300: 2,  yawGripHeadroom: 2.15, offTrackGripDrop: 0.07, scrubDrag: 0.16, aeroDragCoeff: 0.00032, aeroBrakeAt300: 1.0 },
 };
 
 interface RapierCarControllerProps {
@@ -1392,6 +1394,15 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         activeCapMs = excursionEntrySpeedMsRef.current > 8 ? Math.min(surfaceMaxMs, entryTargetMs) : surfaceMaxMs;
       }
 
+      const handling = CLASS_HANDLING[carClass];
+      const aeroSpeedRatio = Math.min(1.4, speedKmh / 300);
+      const surfaceGripMult = Math.max(0.35, 1.0 - handling.offTrackGripDrop * currentTier);
+      const brakeSurfaceMult = Math.max(0.55, surfaceGripMult);
+      const maxBrakeDecel =
+        (12.5 * presetConfig.brakeForce + handling.aeroBrakeAt300 * aeroSpeedRatio * aeroSpeedRatio) *
+        tireBrakeMult *
+        brakeSurfaceMult;
+
       // Acceleration / Braking / Reverse + Off-track speed cap
       let driveAccel = 0;
       const absFwd = Math.abs(forwardSpeed);
@@ -1400,40 +1411,43 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         const capDecel = Math.min(excess / Math.max(dt, 0.001), 18 + excess * 4.5);
         driveAccel = -Math.sign(forwardSpeed || 1) * capDecel;
         if (brake > 0 && forwardSpeed > 1.5) {
-          const manualBrake = -brake * presetConfig.accelForce * presetConfig.brakeForce * tireBrakeMult;
+          const manualBrake = -brake * maxBrakeDecel;
           if (manualBrake < driveAccel) driveAccel = manualBrake;
         }
       } else {
         if (throttle > 0) {
           const maxDriveAccel = throttle * presetConfig.accelForce * engineAccelMult * tireAccelMult * feAccelMult;
           if (forwardSpeed < activeCapMs) {
-            const capAccel = Math.max(0, (activeCapMs - forwardSpeed) * 6.0 + Math.max(0, forwardSpeed) * 0.25);
+            const capAccel = Math.max(0, (activeCapMs - forwardSpeed) * 6.0 + Math.max(0, forwardSpeed) * 0.03);
             driveAccel = Math.min(maxDriveAccel, capAccel);
           } else {
             driveAccel = Math.max(-18, (activeCapMs - forwardSpeed) * 3.0);
           }
         } else if (brake > 0) {
           if (forwardSpeed > 1.5) {
-            driveAccel = -brake * presetConfig.accelForce * presetConfig.brakeForce * tireBrakeMult;
+            driveAccel = -brake * maxBrakeDecel;
           } else if (speedKmh < 70) {
             driveAccel = -brake * presetConfig.reverseForce * engineAccelMult * tireAccelMult;
           }
         }
         if (handbrake && forwardSpeed > 1.5) {
-          driveAccel -= presetConfig.accelForce * 0.65 * tireBrakeMult;
+          driveAccel -= 11.5 * tireBrakeMult * brakeSurfaceMult;
         }
         if (currentTier === 0 && throttle === 0 && speedKmh > effectiveMaxSpeedKmh + 1) {
           driveAccel -= (speedKmh - effectiveMaxSpeedKmh) * 0.35;
         }
-        // Rolling resistance & aerodynamic drag when coasting
+        // Realistic coasting: mild rolling resistance + engine braking + quadratic aerodynamic drag
         if (throttle === 0 && brake === 0) {
-          driveAccel -= forwardSpeed * 0.45;
+          if (absFwd > 0.35) {
+            const rollingAndEngine = 0.55 + absFwd * 0.012;
+            const aeroDrag = handling.aeroDragCoeff * forwardSpeed * absFwd;
+            driveAccel -= Math.sign(forwardSpeed) * rollingAndEngine + aeroDrag;
+          } else {
+            driveAccel -= forwardSpeed * 2.0;
+          }
         }
       }
 
-      const handling = CLASS_HANDLING[carClass];
-      const aeroSpeedRatio = Math.min(1.4, speedKmh / 300);
-      const surfaceGripMult = Math.max(0.35, 1.0 - handling.offTrackGripDrop * currentTier);
       const maxLatAccel =
         (handling.baseMaxLatAccel + handling.aeroLatAccelAt300 * aeroSpeedRatio * aeroSpeedRatio) *
         tireGripMult *
@@ -2088,7 +2102,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         rotation={initialQuat}
         colliders={false}
         mass={1.0}
-        linearDamping={0.25}
+        linearDamping={0.03}
         angularDamping={1.0}
         ccd={true}
         userData={CAR_RIGIDBODY_USER_DATA}
