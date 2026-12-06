@@ -23,8 +23,8 @@ import {
 
 const ZERO_VEC3: [number, number, number] = [0, 0, 0];
 const CAR_RIGIDBODY_USER_DATA = { surface: 'CAR' };
-const CHASSIS_COLLIDER_ARGS: [number, number, number] = [0.92, 0.34, 1.90];
-const CHASSIS_COLLIDER_POS: [number, number, number] = [0, 0.90, 0.05];
+const CHASSIS_COLLIDER_ARGS: [number, number, number] = [0.90, 0.28, 1.85];
+const CHASSIS_COLLIDER_POS: [number, number, number] = [0, 0.98, 0.05];
 const VISUAL_GROUP_POS: [number, number, number] = [0, 0.02, 0];
 
 const SURFACE_TIER: Record<SurfaceType, number> = {
@@ -203,11 +203,11 @@ const CLASS_HANDLING: Record<CarClass, {
   aeroDragCoeff: number;
   aeroBrakeAt300: number;
 }> = {
-  f1:    { baseMaxLatAccel: 30, aeroLatAccelAt300: 22, yawGripHeadroom: 1.04, offTrackGripDrop: 0.12, scrubDrag: 0.45, aeroDragCoeff: 0.00072, aeroBrakeAt300: 11.5 },
-  fe:    { baseMaxLatAccel: 26, aeroLatAccelAt300: 14, yawGripHeadroom: 1.08, offTrackGripDrop: 0.09, scrubDrag: 0.35, aeroDragCoeff: 0.00055, aeroBrakeAt300: 7.5 },
-  gt:    { baseMaxLatAccel: 22, aeroLatAccelAt300: 8,  yawGripHeadroom: 1.18, offTrackGripDrop: 0.09, scrubDrag: 0.35, aeroDragCoeff: 0.00040, aeroBrakeAt300: 4.0 },
-  rally: { baseMaxLatAccel: 19, aeroLatAccelAt300: 3,  yawGripHeadroom: 1.58, offTrackGripDrop: 0.04, scrubDrag: 0.22, aeroDragCoeff: 0.00038, aeroBrakeAt300: 1.5 },
-  drift: { baseMaxLatAccel: 16, aeroLatAccelAt300: 2,  yawGripHeadroom: 2.15, offTrackGripDrop: 0.07, scrubDrag: 0.16, aeroDragCoeff: 0.00032, aeroBrakeAt300: 1.0 },
+  f1:    { baseMaxLatAccel: 30, aeroLatAccelAt300: 22, yawGripHeadroom: 1.04, offTrackGripDrop: 0.12, scrubDrag: 0.45, aeroDragCoeff: 0.00072, aeroBrakeAt300: 18.0 },
+  fe:    { baseMaxLatAccel: 26, aeroLatAccelAt300: 14, yawGripHeadroom: 1.08, offTrackGripDrop: 0.09, scrubDrag: 0.35, aeroDragCoeff: 0.00055, aeroBrakeAt300: 12.0 },
+  gt:    { baseMaxLatAccel: 22, aeroLatAccelAt300: 8,  yawGripHeadroom: 1.18, offTrackGripDrop: 0.09, scrubDrag: 0.35, aeroDragCoeff: 0.00040, aeroBrakeAt300: 6.5 },
+  rally: { baseMaxLatAccel: 19, aeroLatAccelAt300: 3,  yawGripHeadroom: 1.58, offTrackGripDrop: 0.04, scrubDrag: 0.22, aeroDragCoeff: 0.00038, aeroBrakeAt300: 2.5 },
+  drift: { baseMaxLatAccel: 16, aeroLatAccelAt300: 2,  yawGripHeadroom: 2.15, offTrackGripDrop: 0.07, scrubDrag: 0.16, aeroDragCoeff: 0.00032, aeroBrakeAt300: 1.5 },
 };
 
 interface RapierCarControllerProps {
@@ -879,8 +879,25 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
     const lv = rb.linvel();
 
     if (otherSurface === 'CAR') {
-      if (now - lastCarCollisionTimeRef.current < 1100) return;
       const otherVel = otherUserData?.vel ?? payload.other.rigidBody?.linvel?.() ?? { x: 0, y: 0, z: 0 };
+      // Prevent unnatural backward rebound when bumping a car moving in the same direction
+      const r = rb.rotation();
+      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w)).normalize();
+      const otherFwd = (otherVel.x || 0) * fwd.x + (otherVel.y || 0) * fwd.y + (otherVel.z || 0) * fwd.z;
+      const myFwd = lv.x * fwd.x + lv.y * fwd.y + lv.z * fwd.z;
+      if (otherFwd > 3.0 && myFwd < otherFwd * 0.85) {
+        const boost = otherFwd * 0.85 - myFwd;
+        rb.setLinvel(
+          {
+            x: lv.x + fwd.x * boost,
+            y: lv.y + fwd.y * boost,
+            z: lv.z + fwd.z * boost,
+          },
+          true
+        );
+      }
+
+      if (now - lastCarCollisionTimeRef.current < 1100) return;
       const relSpeedKmh =
         Math.hypot(lv.x - (otherVel.x || 0), lv.y - (otherVel.y || 0), lv.z - (otherVel.z || 0)) * 3.6;
       if (relSpeedKmh < 24) return;
@@ -1176,18 +1193,29 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         );
 
         const velAlongUp = tmpPointVel.dot(tmpUp);
-        const bumpStopForce = hitToi < 0.85 ? (0.85 - hitToi) * springStiffness * 3.5 : 0;
+        const bumpStopForce = hitToi < 0.82 ? (0.82 - hitToi) * springStiffness * 2.2 : 0;
         const rawSpring = compression * springStiffness + bumpStopForce;
         const maxDampMag = (Math.abs(velAlongUp) / dt) * (mass * 0.25);
         const dampForce = Math.max(-maxDampMag, Math.min(maxDampMag, velAlongUp * springDamper));
-        const springForce = Math.max(0, Math.min(mass * 160, rawSpring - dampForce));
+        const springForce = Math.max(0, Math.min(mass * 95, rawSpring - dampForce));
+
+        // Push along ground normal (when valid) instead of car local up so a pitched landing doesn't push backwards
+        let pushX = tmpUp.x;
+        let pushY = tmpUp.y;
+        let pushZ = tmpUp.z;
+        if (hit.normal && hit.normal.y >= 0.75) {
+          const hnLen = Math.hypot(hit.normal.x, hit.normal.y, hit.normal.z) || 1;
+          pushX = hit.normal.x / hnLen;
+          pushY = hit.normal.y / hnLen;
+          pushZ = hit.normal.z / hnLen;
+        }
 
         const impulseScale = springForce * dt;
         rb.applyImpulseAtPoint(
           {
-            x: tmpUp.x * impulseScale,
-            y: tmpUp.y * impulseScale,
-            z: tmpUp.z * impulseScale,
+            x: pushX * impulseScale,
+            y: pushY * impulseScale,
+            z: pushZ * impulseScale,
           },
           { x: tmpRayOrigin.x, y: tmpRayOrigin.y, z: tmpRayOrigin.z },
           true
@@ -1399,7 +1427,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       const surfaceGripMult = Math.max(0.35, 1.0 - handling.offTrackGripDrop * currentTier);
       const brakeSurfaceMult = Math.max(0.55, surfaceGripMult);
       const maxBrakeDecel =
-        (12.5 * presetConfig.brakeForce + handling.aeroBrakeAt300 * aeroSpeedRatio * aeroSpeedRatio) *
+        (19.5 * presetConfig.brakeForce + handling.aeroBrakeAt300 * aeroSpeedRatio * aeroSpeedRatio) *
         tireBrakeMult *
         brakeSurfaceMult;
 
@@ -1491,13 +1519,21 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
 
       rb.setAngvel({ x: tmpNextAngVel.x, y: tmpNextAngVel.y, z: tmpNextAngVel.z }, true);
     } else {
-      // Airborne gentle upright stabilization
+      // Airborne upright stabilization + gentle pitch/roll damping for clean jump landings
       tmpUprightError.crossVectors(tmpUp, tmpWorldUp);
       rb.applyTorqueImpulse(
         {
-          x: tmpUprightError.x * 2.5 * mass * dt,
-          y: tmpUprightError.y * 2.5 * mass * dt,
-          z: tmpUprightError.z * 2.5 * mass * dt,
+          x: tmpUprightError.x * 8.0 * mass * dt,
+          y: tmpUprightError.y * 8.0 * mass * dt,
+          z: tmpUprightError.z * 8.0 * mass * dt,
+        },
+        true
+      );
+      rb.setAngvel(
+        {
+          x: av.x * 0.94,
+          y: av.y * 0.98,
+          z: av.z * 0.94,
         },
         true
       );
@@ -2113,7 +2149,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
           args={CHASSIS_COLLIDER_ARGS}
           position={CHASSIS_COLLIDER_POS}
           friction={0.0}
-          restitution={0.05}
+          restitution={0.0}
         />
         <group ref={visualGroupRef} position={VISUAL_GROUP_POS}>
           <Car3D

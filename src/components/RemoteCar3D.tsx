@@ -126,7 +126,7 @@ export const RemoteCar3D: React.FC<RemoteCar3DProps> = React.memo(({
         args={REMOTE_COLLIDER_ARGS}
         position={REMOTE_COLLIDER_POS}
         friction={0.0}
-        restitution={0.12}
+        restitution={0.0}
       />
       <group position={REMOTE_VISUAL_POS}>
         <Car3D

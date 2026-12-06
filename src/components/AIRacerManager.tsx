@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { RigidBody, CuboidCollider, RapierRigidBody } from '@react-three/rapier';
+import { RigidBody, CuboidCollider, RapierRigidBody, useBeforePhysicsStep } from '@react-three/rapier';
 import { SplineNode, buildSplineArcSampler, computeGridSlotPose } from '../tracks';
 import { Car3D } from './Car3D';
 import { DriverNameplateSprite } from './DriverNameplate';
@@ -373,11 +372,11 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
   const tmpEuler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), []);
   const tmpQuat = useMemo(() => new THREE.Quaternion(), []);
 
-  useFrame((_, delta) => {
+  useBeforePhysicsStep(() => {
     const bots = botsRef.current;
     if (!bots.length || arcSampler.totalLen < 30) return;
 
-    const dt = Math.min(delta, 0.033);
+    const dt = 1 / 60;
     const nowPerf = performance.now();
     const L = arcSampler.totalLen;
     const speedScale = speedPreset === 'calm' ? 0.65 : speedPreset === 'extreme' ? 1.05 : 0.85;
@@ -777,7 +776,7 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
               args={BOT_COLLIDER_ARGS}
               position={BOT_COLLIDER_POS}
               friction={0.0}
-              restitution={0.12}
+              restitution={0.0}
             />
             <group position={BOT_VISUAL_POS}>
               <Car3D
