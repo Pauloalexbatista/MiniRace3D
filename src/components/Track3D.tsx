@@ -387,6 +387,9 @@ const TrimeshColliderWrap: React.FC<{
           userData={rbUserData}
         >
           <mesh geometry={cleanGeo} visible={false} />
+          {surface === 'WALL' && (
+            <mesh geometry={cleanGeo} position={[0, 1.15, 0]} visible={false} />
+          )}
         </RigidBody>
       </>
     );

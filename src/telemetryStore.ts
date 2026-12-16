@@ -2,6 +2,7 @@ import { SurfaceType } from './physics';
 
 export type PitStopStatus = 'none' | 'slow_down' | 'repairing' | 'done' | 'full';
 export type RaceStartPhase = 'ready' | 'lights' | 'green' | 'racing';
+export type CornerWarningLevel = 'green' | 'yellow' | 'red';
 
 export interface TelemetryData {
   speedKmh: number;
@@ -35,6 +36,7 @@ export interface TelemetryData {
   isRegenerating: boolean;
   isCharging: boolean;
   isDrafting: boolean;
+  cornerWarning: CornerWarningLevel;
 }
 
 export const DEFAULT_TELEMETRY: TelemetryData = {
@@ -69,6 +71,7 @@ export const DEFAULT_TELEMETRY: TelemetryData = {
   isRegenerating: false,
   isCharging: false,
   isDrafting: false,
+  cornerWarning: 'green',
 };
 
 let currentTelemetry: TelemetryData = { ...DEFAULT_TELEMETRY };

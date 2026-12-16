@@ -4,8 +4,8 @@ import { computeCorridor, bermaWidth, getZone } from './trackCorridor';
 
 export const OUTDOOR_CHASE_BACK = 13.0;
 export const OUTDOOR_CHASE_HEIGHT = 5.2;
-export const TUNNEL_BACK = OUTDOOR_CHASE_BACK;
-export const TUNNEL_HEIGHT = OUTDOOR_CHASE_HEIGHT;
+export const TUNNEL_BACK = 11.8;
+export const TUNNEL_HEIGHT = 3.8;
 export const TUNNEL_APPROACH_DIST = 26;
 
 export const TUNNEL_WALL_HEIGHT = 11.5;
@@ -579,7 +579,8 @@ export function detectCarTunnelState(
 }
 
 /**
- * Computes the desired tunnel-aware chase camera position (following tunnel curvature).
+ * Computes the desired tunnel-aware chase camera position, preserving full car-following
+ * freedom (carQuat) while smoothly lowering the camera angle inside tunnels.
  */
 export function computeTunnelChaseDesired(
   carPos: THREE.Vector3,
@@ -588,25 +589,7 @@ export function computeTunnelChaseDesired(
   tunnelBlend: number,
   outDesired: THREE.Vector3
 ): THREE.Vector3 {
-  scratchOutdoorOffset.set(0, OUTDOOR_CHASE_HEIGHT, -OUTDOOR_CHASE_BACK).applyQuaternion(carQuat);
-  scratchOutdoorPos.copy(carPos).add(scratchOutdoorOffset);
-
   const sCam = carTunnel.sCar - carTunnel.dirSign * TUNNEL_BACK;
-  const f = sampleTunnelRunAt(carTunnel.run, sCam, scratchFrame);
-
-  const maxL = f.wL > 1.8 ? f.wL - 1.5 : f.wL * 0.55;
-  const maxR = f.wR > 1.8 ? f.wR - 1.5 : f.wR * 0.55;
-  const camLat = Math.max(-maxR, Math.min(maxL, carTunnel.carLat));
-  const maxH = Math.max(2.0, tunnelArchCeilingHeight(camLat, f.wL, f.wR) - 2.0);
-  const carRideH = Math.max(0, Math.min(1.5, carTunnel.carRelUp));
-  const camH = Math.min(carRideH + TUNNEL_HEIGHT, maxH);
-
-  scratchTunnelPos.set(
-    f.px + f.sx * camLat + f.ux * camH,
-    f.py + f.sy * camLat + f.uy * camH,
-    f.pz + f.sz * camLat + f.uz * camH
-  );
-
   let camPortalBlend = 1;
   if (!carTunnel.run.isFullLoop) {
     if (sCam < 0) {
@@ -616,7 +599,11 @@ export function computeTunnelChaseDesired(
     }
   }
   const effectiveBlend = Math.max(0, Math.min(1, tunnelBlend)) * camPortalBlend;
-  outDesired.copy(scratchOutdoorPos).lerp(scratchTunnelPos, effectiveBlend);
+  const desiredHeight = THREE.MathUtils.lerp(OUTDOOR_CHASE_HEIGHT, TUNNEL_HEIGHT, effectiveBlend);
+  const desiredBack = THREE.MathUtils.lerp(OUTDOOR_CHASE_BACK, TUNNEL_BACK, effectiveBlend);
+
+  scratchOutdoorOffset.set(0, desiredHeight, -desiredBack).applyQuaternion(carQuat);
+  outDesired.copy(carPos).add(scratchOutdoorOffset);
   return outDesired;
 }
 
@@ -630,11 +617,11 @@ function clampPointToFrame(camPos: THREE.Vector3, frame: TunnelFrame, preserveAl
   const rawAlong = dx * frame.tx + dy * frame.ty + dz * frame.tz;
   const finalAlong = preserveAlong ? rawAlong : 0;
 
-  const maxL = frame.wL > 1.8 ? frame.wL - 1.45 : frame.wL * 0.55;
-  const maxR = frame.wR > 1.8 ? frame.wR - 1.45 : frame.wR * 0.55;
+  const maxL = frame.wL > 1.4 ? frame.wL - 0.9 : frame.wL * 0.65;
+  const maxR = frame.wR > 1.4 ? frame.wR - 0.9 : frame.wR * 0.65;
   const clampedLat = Math.max(-maxR, Math.min(maxL, lat));
 
-  const maxH = Math.max(1.6, tunnelArchCeilingHeight(clampedLat, frame.wL, frame.wR) - 1.7);
+  const maxH = Math.max(1.6, tunnelArchCeilingHeight(clampedLat, frame.wL, frame.wR) - 1.1);
   const clampedUp = Math.max(1.25, Math.min(maxH, relUp));
 
   if (

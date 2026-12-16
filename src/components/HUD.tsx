@@ -599,10 +599,21 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
         right: 24,
         background: 'rgba(15, 23, 42, 0.94)',
         backdropFilter: 'blur(16px)',
-        border: '1px solid rgba(255, 255, 255, 0.15)',
+        border:
+          store.cornerWarning === 'red'
+            ? '2px solid rgba(239, 68, 68, 0.95)'
+            : store.cornerWarning === 'yellow'
+            ? '2px solid rgba(245, 158, 11, 0.90)'
+            : '2px solid rgba(16, 185, 129, 0.72)',
         borderRadius: 20,
         padding: '16px 20px',
-        boxShadow: '0 16px 40px rgba(0,0,0,0.6)',
+        boxShadow:
+          store.cornerWarning === 'red'
+            ? '0 16px 40px rgba(0,0,0,0.6), 0 0 28px rgba(239, 68, 68, 0.55)'
+            : store.cornerWarning === 'yellow'
+            ? '0 16px 40px rgba(0,0,0,0.6), 0 0 22px rgba(245, 158, 11, 0.35)'
+            : '0 16px 40px rgba(0,0,0,0.6), 0 0 18px rgba(16, 185, 129, 0.22)',
+        transition: 'border-color 0.12s ease, box-shadow 0.12s ease',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',

@@ -134,7 +134,7 @@ export const CarGaragePanel: React.FC<CarGaragePanelProps> = ({
     },
     {
       label: 'Aderência',
-      pct: Math.min(100, Math.max(4, Math.round((activeTuning.lateralGrip / 15) * 100))),
+      pct: Math.min(100, Math.max(4, Math.round((activeTuning.lateralGrip / 20) * 100))),
       display: `${activeTuning.lateralGrip.toFixed(1)}`,
       color: '#34d399',
     },
