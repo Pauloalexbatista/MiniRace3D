@@ -314,10 +314,37 @@ export function computeBridgePillars(
     // 3. overpassMask cobre TODO o vão do viaduto sobre todas as estradas inferiores
     for (const group of spanGroups) {
       const margin = 5;
-      for (let u = group.upperIdxMin - margin; u <= group.upperIdxMax + margin; u++) {
-        const idx = (u + N) % N;
-        if (frames[idx].pos.y > group.lowerYMin + 1.0) {
-          overpassMask[idx] = true;
+      const unique = Array.from(new Set(group.upperIndices)).sort((a, b) => a - b);
+      if (unique.length > 0) {
+        if (!isClosed) {
+          const startU = Math.max(0, unique[0] - margin);
+          const endU = Math.min(N - 1, unique[unique.length - 1] + margin);
+          for (let idx = startU; idx <= endU; idx++) {
+            if (frames[idx].pos.y > group.lowerYMin + 1.0) {
+              overpassMask[idx] = true;
+            }
+          }
+        } else {
+          let maxGap = -1;
+          let arcStart = unique[0];
+          let arcEnd = unique[unique.length - 1];
+          for (let k = 0; k < unique.length; k++) {
+            const curr = unique[k];
+            const next = k + 1 < unique.length ? unique[k + 1] : unique[0] + N;
+            const gap = next - curr;
+            if (gap > maxGap) {
+              maxGap = gap;
+              arcStart = next % N;
+              arcEnd = curr;
+            }
+          }
+          const arcLen = (arcEnd - arcStart + N) % N;
+          for (let step = -margin; step <= arcLen + margin; step++) {
+            const idx = ((arcStart + step) % N + N) % N;
+            if (frames[idx].pos.y > group.lowerYMin + 1.0) {
+              overpassMask[idx] = true;
+            }
+          }
         }
       }
       for (const cross of group.crossings) {
@@ -550,6 +577,7 @@ export function computeBridgePillars(
   pillarGeo.setAttribute('position', new THREE.Float32BufferAttribute(pillarVerts, 3));
   pillarGeo.setAttribute('normal', new THREE.Float32BufferAttribute(pillarNormals, 3));
   pillarGeo.setIndex(pillarIndices);
+  cylinderBase.dispose();
 
   // Merge Beams and Abutments
   const boxBase = new THREE.BoxGeometry(1, 1, 1);
@@ -579,6 +607,7 @@ export function computeBridgePillars(
   crossBeamGeo.setAttribute('position', new THREE.Float32BufferAttribute(beamVerts, 3));
   crossBeamGeo.setAttribute('normal', new THREE.Float32BufferAttribute(beamNormals, 3));
   crossBeamGeo.setIndex(beamIndices);
+  boxBase.dispose();
 
   return { pillarGeo, crossBeamGeo, overpassMask };
 }

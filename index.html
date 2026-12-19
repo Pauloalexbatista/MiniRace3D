@@ -2,7 +2,7 @@
 <html lang="pt">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220%22><text y=%2222%22 font-size=%2222%22>🏎️</text></svg>" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 28 28%22><text y=%2222%22 font-size=%2222%22>🏎️</text></svg>" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MiniRace 3D</title>
     <style>
@@ -11,6 +11,9 @@
         margin: 0;
         padding: 0;
         user-select: none;
+      }
+      input, textarea, select {
+        user-select: text;
       }
       body, html, #root {
         width: 100%;
@@ -34,7 +37,24 @@
           box.style.cssText = 'position:fixed;top:12px;left:12px;right:12px;background:#ef4444;color:#fff;padding:16px 20px;border-radius:10px;z-index:999999;font-family:monospace;font-size:13px;white-space:pre-wrap;box-shadow:0 10px 40px rgba(0,0,0,0.8);line-height:1.5;';
           document.body.appendChild(box);
         }
-        box.innerHTML = '<strong>⚠️ ERRO JAVASCRIPT:</strong>\n' + (e.error ? (e.error.stack || e.error.message) : (e.message || String(e))) + '\n\nFicheiro: ' + e.filename + ':' + e.lineno + '\n\n<button onclick="localStorage.clear();location.reload();" style="background:#fff;color:#ef4444;border:none;border-radius:6px;padding:6px 12px;font-weight:800;cursor:pointer;margin-top:8px;">Limpar Cache e Recarregar</button>';
+        box.textContent = '';
+        var title = document.createElement('strong');
+        title.textContent = '⚠️ ERRO JAVASCRIPT:';
+        box.appendChild(title);
+        var details = document.createElement('div');
+        details.textContent = '\n' + (e.error ? (e.error.stack || e.error.message) : (e.message || String(e))) + '\n\nFicheiro: ' + (e.filename || '') + ':' + (e.lineno || 0);
+        box.appendChild(details);
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = 'Limpar Rascunho e Recarregar';
+        btn.style.cssText = 'background:#fff;color:#ef4444;border:none;border-radius:6px;padding:6px 12px;font-weight:800;cursor:pointer;margin-top:8px;';
+        btn.addEventListener('click', function() {
+          try {
+            localStorage.removeItem('minirace3d_current_draft');
+          } catch {}
+          location.reload();
+        });
+        box.appendChild(btn);
       });
     </script>
   </body>

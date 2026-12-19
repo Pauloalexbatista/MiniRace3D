@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useEffect, useRef } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 
 interface ReferenceMapOverlayProps {
@@ -25,30 +25,59 @@ export const ReferenceMapOverlay: React.FC<ReferenceMapOverlayProps> = React.mem
   onClick
 }) => {
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
-  const texture = useMemo(() => {
-    if (!imageUrl) return null;
-    const loader = new THREE.TextureLoader();
-    const tex = loader.load(
-      imageUrl,
-      undefined,
-      undefined,
-      () => {
-        console.warn('Failed to load reference map:', imageUrl);
-      }
-    );
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    return tex;
-  }, [imageUrl]);
+  const [texState, setTexState] = useState<{ texture: THREE.Texture; aspect: number } | null>(null);
 
   useEffect(() => {
-    return () => {
-      texture?.dispose();
-    };
-  }, [texture]);
+    if (!visible || !imageUrl) {
+      setTexState(null);
+      return;
+    }
 
-  if (!visible || !texture) return null;
+    let cancelled = false;
+    let loadedTex: THREE.Texture | null = null;
+    const loader = new THREE.TextureLoader();
+
+    const tex = loader.load(
+      imageUrl,
+      (t) => {
+        if (cancelled) {
+          t.dispose();
+          return;
+        }
+        loadedTex = t;
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.wrapS = THREE.ClampToEdgeWrapping;
+        t.wrapT = THREE.ClampToEdgeWrapping;
+        const img = t.image as { width?: number; height?: number } | undefined;
+        const w = img?.width ?? 0;
+        const h = img?.height ?? 0;
+        const aspect = w > 0 && h > 0 ? w / h : 1;
+        setTexState({ texture: t, aspect });
+      },
+      undefined,
+      () => {
+        if (!cancelled) {
+          console.warn('Failed to load reference map:', imageUrl);
+          setTexState(null);
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      if (loadedTex) {
+        loadedTex.dispose();
+      } else {
+        tex.dispose();
+      }
+    };
+  }, [imageUrl, visible]);
+
+  if (!visible || !texState) return null;
+
+  const { texture, aspect } = texState;
+  const planeW = aspect >= 1 ? size : size * aspect;
+  const planeH = aspect >= 1 ? size / aspect : size;
 
   return (
     <group position={[offsetX, groundY, offsetZ]} rotation={[0, (rotationAngle * Math.PI) / 180, 0]}>
@@ -66,7 +95,7 @@ export const ReferenceMapOverlay: React.FC<ReferenceMapOverlayProps> = React.mem
           if (onClick) onClick(e.point.x, e.point.z);
         }}
       >
-        <planeGeometry args={[size, size]} />
+        <planeGeometry args={[planeW, planeH]} />
         <meshBasicMaterial
           map={texture}
           transparent

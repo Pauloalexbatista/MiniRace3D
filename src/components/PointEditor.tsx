@@ -305,7 +305,12 @@ export const PointEditor: React.FC<PointEditorProps> = ({
             justifyContent: 'space-between'
           }}>
             <button
-              onClick={() => onSelectIndex((selectedPointIndex - 1 + totalPoints) % totalPoints)}
+              onClick={() => {
+                if (totalPoints > 0) {
+                  onSelectIndex((selectedPointIndex - 1 + totalPoints) % totalPoints);
+                }
+              }}
+              disabled={totalPoints <= 0}
               style={{
                 background: '#1e293b',
                 border: '1px solid #334155',
@@ -332,7 +337,12 @@ export const PointEditor: React.FC<PointEditorProps> = ({
             </div>
 
             <button
-              onClick={() => onSelectIndex((selectedPointIndex + 1) % totalPoints)}
+              onClick={() => {
+                if (totalPoints > 0) {
+                  onSelectIndex((selectedPointIndex + 1) % totalPoints);
+                }
+              }}
+              disabled={totalPoints <= 0}
               style={{
                 background: '#1e293b',
                 border: '1px solid #334155',

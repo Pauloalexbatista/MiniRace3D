@@ -44,6 +44,7 @@ interface ZoneSample {
   wGrass: number;
   wSand: number;
   wGravel: number;
+  wWall: number;
   cAsphalt: [number, number, number];
   cWhite: [number, number, number];
   cYellow: [number, number, number];
@@ -83,8 +84,8 @@ function lerpRGB(a: [number, number, number], b: [number, number, number], t: nu
   return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
 }
 
-function zoneOuterRadius(hw: number, z: ZoneSample, wallW: number): number {
-  return hw + z.wWhite + z.wYellow + z.wRed + z.wGrass + z.wSand + z.wGravel + wallW;
+function zoneOuterRadius(hw: number, z: ZoneSample, fallbackWallW: number): number {
+  return hw + z.wWhite + z.wYellow + z.wRed + z.wGrass + z.wSand + z.wGravel + (z.wWall || fallbackWallW);
 }
 
 function extractZoneSample(
@@ -109,6 +110,7 @@ function extractZoneSample(
     wGrass: z('grassWidth'),
     wSand: z('sandWidth'),
     wGravel: z('gravelWidth'),
+    wWall: Math.max(0.15, z('wallThickness')),
     cAsphalt: parseHexRGB(node.asphaltColor, defaults.asphaltColor),
     cWhite: parseHexRGB(getZoneColor(node, 'whiteLineColor', side, defaults.whiteLineColor), defaults.whiteLineColor),
     cYellow: parseHexRGB(getZoneColor(node, 'curbYellowColor', side, defaults.curbYellowColor), defaults.curbYellowColor),
@@ -128,6 +130,7 @@ function lerpZoneSample(a: ZoneSample, b: ZoneSample, t: number): ZoneSample {
     wGrass: a.wGrass + t * (b.wGrass - a.wGrass),
     wSand: a.wSand + t * (b.wSand - a.wSand),
     wGravel: a.wGravel + t * (b.wGravel - a.wGravel),
+    wWall: a.wWall + t * (b.wWall - a.wWall),
     cAsphalt: lerpRGB(a.cAsphalt, b.cAsphalt, t),
     cWhite: lerpRGB(a.cWhite, b.cWhite, t),
     cYellow: lerpRGB(a.cYellow, b.cYellow, t),
@@ -524,7 +527,7 @@ function buildVariableOffsetBandForRing(
 function buildClosedWallForRing(
   wallInnerPts: THREE.Vector3[],
   isHole: boolean,
-  wallWidth: number,
+  wallWidth: number | number[],
   wallHeight: number,
   colorsPerVertex: [number, number, number][],
   defaultRGB: [number, number, number],
@@ -576,11 +579,12 @@ function buildClosedWallForRing(
 
     const yBot = curr.y - 0.5;
     const yTop = curr.y + wallHeight;
+    const wW = Array.isArray(wallWidth) ? (wallWidth[srcIdx] ?? 0.8) : wallWidth;
 
     verts.push(curr.x, yBot, curr.z);
     verts.push(curr.x, yTop, curr.z);
-    verts.push(curr.x + norm.x * wallWidth, yTop, curr.z + norm.y * wallWidth);
-    verts.push(curr.x + norm.x * wallWidth, yBot, curr.z + norm.y * wallWidth);
+    verts.push(curr.x + norm.x * wW, yTop, curr.z + norm.y * wW);
+    verts.push(curr.x + norm.x * wW, yBot, curr.z + norm.y * wW);
 
     const col = colorsPerVertex[srcIdx] || defaultRGB;
     colors.push(...col, ...col, ...col, ...col);
@@ -701,8 +705,8 @@ export function buildUnifiedRoadNetwork(
   const N = mainSpline.length;
 
   for (let i = 0; i < N; i++) {
-    const nextIdx = (i + 1) % N;
-    const prevIdx = (i - 1 + N) % N;
+    const nextIdx = isClosed ? (i + 1) % N : Math.min(N - 1, i + 1);
+    const prevIdx = isClosed ? (i - 1 + N) % N : Math.max(0, i - 1);
     const pCurr = mainSpline[i];
     const pNext = mainSpline[nextIdx];
     const prevNode = mainSpline[prevIdx];
@@ -972,8 +976,8 @@ export function buildUnifiedRoadNetwork(
 
     const bestZone = bestSeg
       ? (bestLatDist >= 0
-          ? lerpZoneSample((bestSeg as GroundSeg).zAR, (bestSeg as GroundSeg).zBR, bestT)
-          : lerpZoneSample((bestSeg as GroundSeg).zAL, (bestSeg as GroundSeg).zBL, bestT))
+          ? lerpZoneSample((bestSeg as GroundSeg).zAL, (bestSeg as GroundSeg).zBL, bestT)
+          : lerpZoneSample((bestSeg as GroundSeg).zAR, (bestSeg as GroundSeg).zBR, bestT))
       : fallbackZone;
     return { y: bestY, zone: bestZone };
   };
@@ -1447,7 +1451,7 @@ export function buildUnifiedRoadNetwork(
           buildClosedWallForRing(
             cleanWallInner,
             isHole,
-            wallWidth,
+            sampled.map((s) => s.zone.wWall),
             wallHeight,
             sampled.map((s) => s.zone.cWall),
             parseHexRGB(undefined, defaults.wallColor),
@@ -1507,8 +1511,9 @@ export function buildUnifiedRoadNetwork(
             const ux = normals[i].x / nLen;
             const uz = normals[i].y / nLen;
             const hAbove = Math.max(0, wp.y - groundY);
+            const wW = sampled[i].zone.wWall || wallWidth;
 
-            const wOut = new THREE.Vector3(wp.x + ux * wallWidth, wp.y - 0.15, wp.z + uz * wallWidth);
+            const wOut = new THREE.Vector3(wp.x + ux * wW, wp.y - 0.15, wp.z + uz * wW);
             rawWallOuter.push(wOut);
 
             // If the wall outer edge itself is over/near a lower road, suppress embankment completely!

@@ -1,5 +1,6 @@
 // RAW_TRACKS definido estaticamente
 import { interpZones } from './trackCorridor';
+import { resolveRoadWidth, TRACK_THEMES, type TrackThemeConfig } from './trackProfile';
 
 export interface RoadBranch {
   id: string;
@@ -498,7 +499,7 @@ export function applyElevationProfile(
     } else if (type === 'rollercoaster') {
       z = Math.sin(t * Math.PI * 6) * amplitude +
           Math.cos(t * Math.PI * 2) * (amplitude * 0.6);
-      banking = Math.sin(t * Math.PI * 6) * 0.12;
+      banking = Math.round(Math.sin(t * Math.PI * 6) * 7.0 * 10) / 10;
     }
 
     return {
@@ -1508,7 +1509,8 @@ export interface GridSlotPose {
 export function computeGridSlotPose(
   spline: SplineNode[],
   isClosed: boolean,
-  slotIndex = 0
+  slotIndex = 0,
+  theme?: string | TrackThemeConfig
 ): GridSlotPose {
   if (!spline || spline.length < 2) {
     return { x: 0, y: 0, z: 0, yaw: 0, sCar: 0, latOffset: 0 };
@@ -1533,7 +1535,8 @@ export function computeGridSlotPose(
   const sFront = isClosed ? -(4.5 + k * slotSpacing) : 12.0 + (maxSlots - 1 - k) * slotSpacing;
   const sCar = sFront - 2.4;
   const sp = sampler.sampleAt(sCar);
-  const roadW = sp.width || 18;
+  const themeConfig = typeof theme === 'string' ? TRACK_THEMES[theme] : theme;
+  const roadW = themeConfig ? resolveRoadWidth(sp.width, themeConfig) : (sp.width || 18);
   const latOffset = (k % 2 === 0 ? 1 : -1) * Math.min(4.2, roadW * 0.23);
 
   return {

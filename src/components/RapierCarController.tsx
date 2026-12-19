@@ -233,7 +233,7 @@ interface RapierCarControllerProps {
   isRaceActive?: boolean;
   branches?: RoadBranch[];
   pitSpline?: SplineNode[];
-  nearbyCarDotsRef?: React.RefObject<Array<{ id: string; x: number; z: number; isMe?: boolean }>>;
+  nearbyCarDotsRef?: React.RefObject<Array<{ id: string; x: number; y?: number; z: number; isMe?: boolean }>>;
   groundY: number;
   cameraMode: 'chase' | 'cockpit' | 'orbit';
   speedPreset?: SpeedPreset;
@@ -534,6 +534,26 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
     [spline, isClosed]
   );
 
+  const cornerCurvatureProfile = useMemo(() => {
+    const step = 6;
+    const L = mainArcSampler.totalLen;
+    if (L < 25) return { step, kappas: new Float32Array(0) };
+    const count = Math.max(4, Math.floor(L / step) + 1);
+    const kappas = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const s = i * step;
+      if (!isClosed && (s < 6 || s > L - 6)) {
+        kappas[i] = 0;
+        continue;
+      }
+      const spA = mainArcSampler.sampleAt(s - 6);
+      const spB = mainArcSampler.sampleAt(s + 6);
+      const dotTan = Math.max(-1, Math.min(1, spA.tx * spB.tx + spA.tz * spB.tz));
+      kappas[i] = Math.acos(dotTan) / 12.0;
+    }
+    return { step, kappas };
+  }, [mainArcSampler, isClosed]);
+
   const tunnelIndex = useMemo(
     () => buildTunnelIndex(spline, isClosed, branches),
     [spline, isClosed, branches]
@@ -736,8 +756,9 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
 
     if (mainArcSampler.totalLen > 20) {
       const L = mainArcSampler.totalLen;
+      const actualPenalty = isClosedRef.current ? penaltyMeters : Math.max(0, sCrash - sRecover);
       prevTrackSRef.current = ((sRecover % L) + L) % L;
-      unwrappedDistRef.current -= penaltyMeters;
+      unwrappedDistRef.current -= actualPenalty;
     }
 
     excursionEntrySpeedMsRef.current = 0;
@@ -784,6 +805,19 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableElement(e.target)) return;
+
+      if (
+        e.code === 'Space' ||
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+        if (e.code === 'Space' && document.activeElement instanceof HTMLButtonElement) {
+          document.activeElement.blur();
+        }
+      }
 
       carSoundEngine.unlock();
 
@@ -1316,6 +1350,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         for (let di = 0; di < dots.length; di++) {
           const d = dots[di];
           if (d.isMe) continue;
+          if (typeof d.y === 'number' && Math.abs(d.y - t.y) > 4.5) continue;
           const dx = d.x - t.x;
           const dz = d.z - t.z;
           const fwdDist = dx * tmpForward.x + dz * tmpForward.z;
@@ -1802,13 +1837,15 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       const horizon = Math.min(260, Math.max(45, (vCurr * vCurr) / (2 * effBrakeDecel) + 38));
       let minSafeSpeedNow = Infinity;
 
-      for (let d = 8; d <= horizon; d += 8) {
+      const kappas = cornerCurvatureProfile.kappas;
+      const kCount = kappas.length;
+      const kStep = cornerCurvatureProfile.step;
+      for (let d = 8; d <= horizon && kCount > 0; d += 8) {
         const sSample = sNow + dirSign * d;
         if (!isClosedRef.current && (sSample < 6 || sSample > trackLenForLookahead - 6)) continue;
-        const spA = mainArcSampler.sampleAt(sSample - 6);
-        const spB = mainArcSampler.sampleAt(sSample + 6);
-        const dotTan = Math.max(-1, Math.min(1, spA.tx * spB.tx + spA.tz * spB.tz));
-        const kappa = Math.acos(dotTan) / 12.0;
+        const rawIdx = Math.round((isClosedRef.current ? ((sSample % trackLenForLookahead) + trackLenForLookahead) % trackLenForLookahead : sSample) / kStep);
+        const kIdx = isClosedRef.current ? ((rawIdx % kCount) + kCount) % kCount : Math.max(0, Math.min(kCount - 1, rawIdx));
+        const kappa = kappas[kIdx];
         if (kappa <= 0.0025) continue;
 
         // 2-step fixed-point estimate for max cornering speed with aero downforce

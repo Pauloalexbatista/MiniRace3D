@@ -47,8 +47,6 @@ export function untanglePolyline2D(poly: Pt2[], isClosed: boolean = true): Pt2[]
 
         const p3 = pts[j];
         const p4 = pts[jNext];
-        // Never untangle across a 3D bridge/overpass at a completely different level (> 8m)
-        if (Math.abs(p1.y - p3.y) > 8.0) continue;
 
         const sX = p4.x - p3.x;
         const sY = p4.y - p3.y;
@@ -229,6 +227,8 @@ export function roundTightWallCorners3D<T extends { x: number; y: number; z: num
       const tB = getTanXZ(j);
       const dot = tA.x * tB.x + tA.z * tB.z;
       if (dot > -0.25) continue;
+
+      if (Math.abs(pts[j].y - pts[i].y) > 8.0) continue;
 
       const d = Math.hypot(pts[j].x - pts[i].x, pts[j].z - pts[i].z);
       if (d <= minGap && d >= 1.5) {

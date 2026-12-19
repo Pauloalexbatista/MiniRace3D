@@ -31,8 +31,8 @@ function roundToStep(val: number, step: number): number {
 
 export function getSliderBounds(carClass: CarClass, spec: SliderSpec): { min: number; max: number } {
   const defVal = CAR_CLASS_DEFAULTS[carClass][spec.key];
-  const min = roundToStep(defVal * (1 - spec.pctRange), spec.step);
-  const max = roundToStep(defVal * (1 + spec.pctRange), spec.step);
+  const min = Number(roundToStep(defVal * (1 - spec.pctRange), spec.step).toFixed(3));
+  const max = Number(roundToStep(defVal * (1 + spec.pctRange), spec.step).toFixed(3));
   return { min, max };
 }
 
@@ -46,7 +46,7 @@ export function clampTuningToClass(carClass: CarClass, tuning: CarTuning): CarTu
   };
   for (const spec of SLIDER_SPECS) {
     const { min, max } = getSliderBounds(carClass, spec);
-    const val = typeof next[spec.key] === 'number' ? next[spec.key] : def[spec.key];
+    const val = typeof next[spec.key] === 'number' && Number.isFinite(next[spec.key]) ? next[spec.key] : def[spec.key];
     next[spec.key] = Math.max(min, Math.min(max, Number(roundToStep(val, spec.step).toFixed(3))));
   }
   return next;
@@ -202,6 +202,7 @@ export const CarGaragePanel: React.FC<CarGaragePanelProps> = ({
             return (
               <button
                 key={cls}
+                type="button"
                 disabled={disabled}
                 onClick={() => onChangeCarClass(cls)}
                 style={{
@@ -274,6 +275,7 @@ export const CarGaragePanel: React.FC<CarGaragePanelProps> = ({
             return (
               <button
                 key={preset.name}
+                type="button"
                 title={preset.name}
                 onClick={() =>
                   onChangeTuning({
@@ -372,6 +374,7 @@ export const CarGaragePanel: React.FC<CarGaragePanelProps> = ({
               </span>
             )}
             <button
+              type="button"
               onClick={onResetTuning}
               style={{
                 background: 'rgba(255,255,255,0.08)',
@@ -406,6 +409,7 @@ export const CarGaragePanel: React.FC<CarGaragePanelProps> = ({
             return (
               <button
                 key={p.id}
+                type="button"
                 title={p.title}
                 onClick={() =>
                   onChangeTuning(

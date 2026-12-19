@@ -28,6 +28,35 @@ export const InRaceCommsOverlay: React.FC<InRaceCommsOverlayProps> = ({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const seenAtRef = useRef<Map<string, number>>(new Map());
+  const initializedRef = useRef(false);
+  const lastMsgId = messages.length > 0 ? messages[messages.length - 1].id : null;
+
+  useEffect(() => {
+    const now = Date.now();
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      for (const m of messages) {
+        const age = now - m.timestampMs;
+        seenAtRef.current.set(m.id, age >= -2000 && age < 8000 ? now - Math.max(0, age) : 0);
+      }
+      return;
+    }
+    let added = false;
+    for (const m of messages) {
+      if (!seenAtRef.current.has(m.id)) {
+        seenAtRef.current.set(m.id, now);
+        added = true;
+      }
+    }
+    if (seenAtRef.current.size > 100) {
+      const validIds = new Set(messages.map((m) => m.id));
+      for (const id of seenAtRef.current.keys()) {
+        if (!validIds.has(id)) seenAtRef.current.delete(id);
+      }
+    }
+    if (added) setNowMs(now);
+  }, [messages]);
 
   // Refresh timer every 1s while collapsed to expire old toast bubbles
   useEffect(() => {
@@ -38,18 +67,31 @@ export const InRaceCommsOverlay: React.FC<InRaceCommsOverlayProps> = ({
   }, [chatOpen]);
 
   useEffect(() => {
-    if (chatOpen) {
-      window.setTimeout(() => {
-        inputRef.current?.focus();
-      }, 20);
-    }
+    if (!chatOpen) return;
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 20);
+    return () => window.clearTimeout(timer);
   }, [chatOpen]);
+
+  useEffect(() => {
+    if (!chatOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        inputRef.current?.blur();
+        onCloseChat();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [chatOpen, onCloseChat]);
 
   useEffect(() => {
     if (chatOpen && listRef.current) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
-  }, [chatOpen, messages.length]);
+  }, [chatOpen, lastMsgId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +108,12 @@ export const InRaceCommsOverlay: React.FC<InRaceCommsOverlayProps> = ({
   );
   const voicePeersCount = players.filter((p) => p.connected && p.voiceJoined).length;
   const recentToasts = !chatOpen
-    ? messages.filter((m) => nowMs - m.timestampMs < 8000).slice(-3)
+    ? messages
+        .filter((m) => {
+          const seenAt = seenAtRef.current.get(m.id) ?? 0;
+          return seenAt > 0 && nowMs - seenAt < 8000;
+        })
+        .slice(-3)
     : [];
 
   return (
@@ -75,7 +122,7 @@ export const InRaceCommsOverlay: React.FC<InRaceCommsOverlayProps> = ({
         position: 'fixed',
         top: 64,
         right: 20,
-        zIndex: 920,
+        zIndex: 850,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'flex-end',

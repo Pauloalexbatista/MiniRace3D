@@ -421,22 +421,6 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                   <FolderOpen size={13} />
                   <span>Os Meus Circuitos ({props.savedTracks?.length || 0})</span>
                 </button>
-                <button
-                  onClick={props.onNewTrack}
-                  style={{
-                    background: 'rgba(255,255,255,0.06)',
-                    color: '#cbd5e1',
-                    border: '1px solid rgba(255,255,255,0.12)',
-                    borderRadius: 6,
-                    padding: '7px 10px',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    cursor: 'pointer'
-                  }}
-                  title="Começar novo traçado do zero"
-                >
-                  + Novo
-                </button>
               </div>
 
               {/* GAVETA / SUB-PAINEL DOS CIRCUITOS GUARDADOS */}
@@ -529,7 +513,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                             <div style={{ display: 'flex', gap: 4 }}>
                               <button
                                 onClick={() => {
-                                  props.onLoadTrack(c);
+                                  props.onLoadTrack?.(c);
                                   setShowSavedTracks(false);
                                 }}
                                 style={{
@@ -546,7 +530,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                                 Carregar
                               </button>
                               <button
-                                onClick={() => props.onDeleteTrack(c.id)}
+                                onClick={() => props.onDeleteTrack?.(c.id)}
                                 style={{
                                   background: 'rgba(239, 68, 68, 0.2)',
                                   color: '#fca5a5',
@@ -720,7 +704,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#94a3b8', marginBottom: 3 }}>
                       <span>Opacidade:</span>
-                      <span>{Math.round(props.mapOpacity * 100)}%H</span>
+                      <span>{Math.round(props.mapOpacity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -747,6 +731,70 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                       style={{ width: '100%', accentColor: '#38bdf8' }}
                     />
                   </div>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#94a3b8', marginBottom: 3 }}>
+                      <span>Deslocamento X:</span>
+                      <span>{props.mapOffsetX}m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="-1000"
+                      max="1000"
+                      step="5"
+                      value={props.mapOffsetX}
+                      onChange={(e) => props.onMapOffsetXChange(parseFloat(e.target.value))}
+                      style={{ width: '100%', accentColor: '#38bdf8' }}
+                    />
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#94a3b8', marginBottom: 3 }}>
+                      <span>Deslocamento Z:</span>
+                      <span>{props.mapOffsetZ}m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="-1000"
+                      max="1000"
+                      step="5"
+                      value={props.mapOffsetZ}
+                      onChange={(e) => props.onMapOffsetZChange(parseFloat(e.target.value))}
+                      style={{ width: '100%', accentColor: '#38bdf8' }}
+                    />
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#94a3b8', marginBottom: 3 }}>
+                      <span>Rotação:</span>
+                      <span>{props.mapRotation}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="-180"
+                      max="180"
+                      step="1"
+                      value={props.mapRotation}
+                      onChange={(e) => props.onMapRotationChange(parseFloat(e.target.value))}
+                      style={{ width: '100%', accentColor: '#38bdf8' }}
+                    />
+                  </div>
+                  <button
+                    onClick={() => {
+                      props.onMapOffsetXChange(0);
+                      props.onMapOffsetZChange(0);
+                      props.onMapRotationChange(0);
+                    }}
+                    style={{
+                      background: 'rgba(255,255,255,0.06)',
+                      color: '#cbd5e1',
+                      border: '1px solid rgba(255,255,255,0.12)',
+                      borderRadius: 6,
+                      padding: '5px 8px',
+                      fontSize: 10,
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Repor Alinhamento
+                  </button>
                 </div>
               )}
             </div>
@@ -920,24 +968,6 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                 </div>
 
                 <div style={{ display: 'flex', gap: 6 }}>
-                  {props.controlPoints.length > 0 && !props.isClosed && (
-                    <button
-                      onClick={props.onUndoPoint}
-                      style={{
-                        flex: 1,
-                        background: 'rgba(51, 65, 85, 0.8)',
-                        color: '#cbd5e1',
-                        border: '1px solid #475569',
-                        borderRadius: 6,
-                        padding: '7px',
-                        fontSize: 11,
-                        fontWeight: 700,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}><Undo2 size={12} /> Desfazer</span>
-                    </button>
-                  )}
                   <button
                     onClick={props.onClearTrack}
                     style={{
@@ -961,7 +991,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
             {/* Escala FIA 1:1 */}
             <div style={{ background: 'rgba(30, 41, 59, 0.5)', padding: 12, borderRadius: 10, border: '1px solid rgba(255,255,255,0.08)' }}>
               <span style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', textTransform: 'uppercase' }}>
-                👏 Extensão Real da Pista
+                📏 Extensão Real da Pista
               </span>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, marginBottom: 8, fontSize: 12 }}>
                 <span style={{ color: '#94a3b8' }}>Atual:</span>
@@ -1049,7 +1079,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
             })()}
           </>
         )}
-﻿        {/* TAB 2: META, BOXES & VARIAVEIS POR DEFEITO */}
+        {/* TAB 2: META, BOXES & VARIAVEIS POR DEFEITO */}
         {activeTab === 'pitlane' && (() => {
           const activeIdx = props.selectedPointIndex;
           const totalPts = props.controlPoints.length;
@@ -1121,6 +1151,192 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                 </div>
               </div>
 
+              {/* SECAO 2: BOX / PIT LANE */}
+              <div style={{ background: 'rgba(30, 41, 59, 0.6)', padding: 12, borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', textTransform: 'uppercase' }}>
+                    🅿️ Box / Pit Lane
+                  </span>
+                  <span style={{ fontSize: 10, fontWeight: 800, color: props.hasPitLane ? '#10b981' : '#94a3b8' }}>
+                    {props.hasPitLane ? 'Ativa' : 'Sem Box'}
+                  </span>
+                </div>
+
+                {props.isDrawingPit ? (
+                  <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                    <button
+                      onClick={props.onFinishDrawPit}
+                      disabled={props.customPitNodesCount < 2}
+                      style={{
+                        flex: 1,
+                        background: props.customPitNodesCount >= 2 ? 'linear-gradient(135deg, #10b981, #059669)' : 'rgba(51, 65, 85, 0.5)',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: 6,
+                        padding: '7px 8px',
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        cursor: props.customPitNodesCount >= 2 ? 'pointer' : 'not-allowed'
+                      }}
+                    >
+                      ✓ Concluir ({props.customPitNodesCount})
+                    </button>
+                    <button
+                      onClick={props.onUndoPitPoint}
+                      disabled={props.customPitNodesCount === 0}
+                      style={{
+                        background: 'rgba(51, 65, 85, 0.8)',
+                        color: '#e2e8f0',
+                        border: '1px solid #475569',
+                        borderRadius: 6,
+                        padding: '7px 8px',
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        cursor: props.customPitNodesCount > 0 ? 'pointer' : 'not-allowed'
+                      }}
+                    >
+                      ↩ Desfazer
+                    </button>
+                    <button
+                      onClick={props.onCancelDrawPit}
+                      style={{
+                        background: 'rgba(239, 68, 68, 0.2)',
+                        color: '#fca5a5',
+                        border: '1px solid #ef4444',
+                        borderRadius: 6,
+                        padding: '7px 8px',
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={props.onStartDrawPit}
+                    style={{
+                      width: '100%',
+                      marginBottom: 8,
+                      background: 'linear-gradient(135deg, #0284c7, #0369a1)',
+                      color: '#fff',
+                      border: '1px solid rgba(56, 189, 248, 0.45)',
+                      borderRadius: 6,
+                      padding: '8px',
+                      fontSize: 11,
+                      fontWeight: 800,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ✏️ Desenhar Box com o Rato
+                  </button>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginBottom: 8 }}>
+                  <button
+                    onClick={props.onSetPitEntry}
+                    disabled={activeIdx === null}
+                    style={{
+                      background: 'rgba(15, 23, 42, 0.85)',
+                      color: activeIdx !== null ? '#34d399' : '#475569',
+                      border: '1px solid rgba(52, 211, 153, 0.35)',
+                      borderRadius: 6,
+                      padding: '6px 4px',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      cursor: activeIdx !== null ? 'pointer' : 'not-allowed'
+                    }}
+                  >
+                    Entrada ({props.pitEntryIndex !== null ? `#${props.pitEntryIndex + 1}` : '?'})
+                  </button>
+                  <button
+                    onClick={props.onSetPitExit}
+                    disabled={activeIdx === null}
+                    style={{
+                      background: 'rgba(15, 23, 42, 0.85)',
+                      color: activeIdx !== null ? '#fbbf24' : '#475569',
+                      border: '1px solid rgba(251, 191, 36, 0.35)',
+                      borderRadius: 6,
+                      padding: '6px 4px',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      cursor: activeIdx !== null ? 'pointer' : 'not-allowed'
+                    }}
+                  >
+                    Saída ({props.pitExitIndex !== null ? `#${props.pitExitIndex + 1}` : '?'})
+                  </button>
+                  <button
+                    onClick={props.onAutoGeneratePitLane}
+                    disabled={activeIdx === null || totalPts < 5}
+                    style={{
+                      background: 'rgba(56, 189, 248, 0.16)',
+                      color: activeIdx !== null && totalPts >= 5 ? '#38bdf8' : '#475569',
+                      border: '1px solid rgba(56, 189, 248, 0.35)',
+                      borderRadius: 6,
+                      padding: '6px 4px',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      cursor: activeIdx !== null && totalPts >= 5 ? 'pointer' : 'not-allowed'
+                    }}
+                  >
+                    ⚡ Auto-Gerar
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  <button
+                    onClick={props.onTogglePitSide}
+                    style={{
+                      background: 'rgba(255,255,255,0.06)',
+                      color: '#e2e8f0',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      borderRadius: 6,
+                      padding: '6px 8px',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    Lado: {props.pitSide === 'left' ? 'Esquerda' : 'Direita'}
+                  </button>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#94a3b8', marginBottom: 2 }}>
+                      <span>Afastamento:</span>
+                      <span style={{ color: '#38bdf8', fontWeight: 800 }}>{props.pitOffset} m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="8"
+                      max="45"
+                      step="1"
+                      value={props.pitOffset}
+                      onChange={(e) => props.onUpdatePitOffset(parseFloat(e.target.value))}
+                      style={{ width: '100%', accentColor: '#38bdf8' }}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  onClick={props.onClearPitLane}
+                  disabled={!props.hasPitLane && props.customPitNodesCount === 0}
+                  style={{
+                    width: '100%',
+                    background: props.hasPitLane || props.customPitNodesCount > 0 ? 'rgba(239, 68, 68, 0.16)' : 'rgba(15, 23, 42, 0.4)',
+                    color: props.hasPitLane || props.customPitNodesCount > 0 ? '#fca5a5' : '#475569',
+                    border: props.hasPitLane || props.customPitNodesCount > 0 ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid rgba(255,255,255,0.06)',
+                    borderRadius: 6,
+                    padding: '6px',
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    cursor: props.hasPitLane || props.customPitNodesCount > 0 ? 'pointer' : 'not-allowed'
+                  }}
+                >
+                  🗑️ Limpar Box
+                </button>
+              </div>
+
               {/* SECAO 3: VARIAVEIS POR DEFEITO PARA TODA A PISTA */}
               <div style={{ background: 'rgba(30, 41, 59, 0.6)', padding: 12, borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)' }}>
                 <span style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', textTransform: 'uppercase' }}>
@@ -1173,7 +1389,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
 
                 {props.onLimitGrade && (
                   <button
-                    onClick={() => props.onLimitGrade(0.18)}
+                    onClick={() => props.onLimitGrade?.(0.18)}
                     style={{
                       width: '100%',
                       background: 'rgba(74, 222, 128, 0.12)',
@@ -1223,7 +1439,9 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
           let nextSeqNum = props.controlPoints.length + 1;
           for (const br of (props.branches || [])) {
             br.points.forEach((bp, bpIdx) => {
-              const sameAsMain = props.controlPoints.some(cp => Math.hypot(cp.x - bp.x, cp.y - bp.y) < 1.0);
+              const sameAsMain = props.controlPoints.some(
+                cp => Math.hypot(cp.x - bp.x, cp.y - bp.y) < 1.0 && Math.abs((cp.z ?? 0) - (bp.z ?? 0)) < 2.0
+              );
               if (!sameAsMain) {
                 navItems.push({ kind: 'branch', branchId: br.id, nodeIndex: bpIdx, seqNum: nextSeqNum++ });
               }
@@ -1538,7 +1756,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
 
               {activePt ? (
                 <>
-                  {/* 3. AFINA??O ESPEC?FICA DESTE PONTO (PASSPO 3) (15 ZONAS ESPECIFICADAS) */}
+                  {/* 3. AFINAÇÃO ESPECÍFICA DESTE PONTO (15 ZONAS ESPECIFICADAS) */}
                   <div style={{ background: '#0b1329', padding: 12, borderRadius: 10, border: '1px solid #1e293b', marginBottom: 12 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                       <span style={{ fontSize: 11, fontWeight: 900, color: '#38bdf8', letterSpacing: '0.04em' }}>
@@ -1821,7 +2039,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                       <span>para o seguinte →: {gNext ? <b style={{ color: gradeColor(gNext.pct) }}>{gNext.pct.toFixed(1)}%</b> : '—'}</span>
                     </div>
                     <div style={{ fontSize: 9, color: '#64748b', marginTop: 4 }}>
-                      Verde ≤ 12% (F1) · Amarelo ≤ 18% (Montanha) · Vermelho &gt; 25% (Parede / parte o carro)
+                      Verde ≤ 12% (F1) · Amarelo ≤ 18% (Montanha) · Vermelho &gt; 18% (Íngreme / risco de colisão)
                     </div>
                     <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                       <button
@@ -2268,7 +2486,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
                     <span style={{ fontSize: 11, fontWeight: 700, color: '#f1f5f9' }}>Muros / Rails 3D</span>
                     <span style={{ fontSize: 10, color: props.showGuardrails ? '#4ade80' : '#facc15' }}>
-                      {props.showGuardrails ? 'Criados nas arestas' : 'Apagados (Edi??o)'}
+                      {props.showGuardrails ? 'Criados nas arestas' : 'Apagados (Edição)'}
                     </span>
                   </div>
                   <button
@@ -2284,7 +2502,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                       color: '#fff'
                     }}
                   >
-                    {props.showGuardrails ? '??? Apagar' : '?? Criar'}
+                    {props.showGuardrails ? '🗑️ Apagar' : '🧱 Criar'}
                   </button>
                 </div>
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11, color: '#00f3ff', fontWeight: 700, cursor: 'pointer' }}>
@@ -2801,7 +3019,7 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8, fontSize: 11, color: '#cbd5e1' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Acelerar / Travar:</span>
-                  <span style={{ fontWeight: 800, color: '#fff' }}>W / S | ↑# / ↓</span>
+                  <span style={{ fontWeight: 800, color: '#fff' }}>W / S | ↑ / ↓</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Virar Direção:</span>

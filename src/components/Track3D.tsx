@@ -1,5 +1,5 @@
 // Html removed to avoid React 19 removeChild collision
-﻿import React, { useMemo, useEffect, useSyncExternalStore } from 'react';
+import React, { useMemo, useEffect, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { RigidBody } from '@react-three/rapier';
 import { SplineNode, RoadBranch, PitStopZonePoint, computePitStopZones, computeElectricTrackZones, computeSpline, buildSplineArcSampler } from '../tracks';
@@ -359,8 +359,9 @@ const TrimeshColliderWrap: React.FC<{
   enabled: boolean;
   geo?: THREE.BufferGeometry | null;
   surface?: SurfaceType | 'WALL';
+  duplicateUpperWall?: boolean;
   children: React.ReactNode;
-}> = React.memo(({ enabled, geo, surface, children }) => {
+}> = React.memo(({ enabled, geo, surface, duplicateUpperWall = true, children }) => {
   const cleanGeo = useMemo(
     () => (enabled ? sanitizeGeoForRapier(geo, surface === 'WALL') : null),
     [enabled, geo, surface]
@@ -387,7 +388,7 @@ const TrimeshColliderWrap: React.FC<{
           userData={rbUserData}
         >
           <mesh geometry={cleanGeo} visible={false} />
-          {surface === 'WALL' && (
+          {surface === 'WALL' && duplicateUpperWall && (
             <mesh geometry={cleanGeo} position={[0, 1.15, 0]} visible={false} />
           )}
         </RigidBody>
@@ -397,9 +398,24 @@ const TrimeshColliderWrap: React.FC<{
   return <>{children}</>;
 });
 
+const MAX_NUMBER_TEXTURES = 200;
 const numberTextures = new Map<number, THREE.CanvasTexture>();
 function getNumberSpriteTexture(num: number): THREE.CanvasTexture {
-  if (numberTextures.has(num)) return numberTextures.get(num)!;
+  const existing = numberTextures.get(num);
+  if (existing) {
+    // Refresh LRU position
+    numberTextures.delete(num);
+    numberTextures.set(num, existing);
+    return existing;
+  }
+  if (numberTextures.size >= MAX_NUMBER_TEXTURES) {
+    const oldestKey = numberTextures.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldestTex = numberTextures.get(oldestKey);
+      oldestTex?.dispose();
+      numberTextures.delete(oldestKey);
+    }
+  }
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
@@ -420,13 +436,19 @@ function getNumberSpriteTexture(num: number): THREE.CanvasTexture {
     ctx.fillText(num.toString(), 64, 64);
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   numberTextures.set(num, tex);
   return tex;
 }
 
+// Shared unit geometries for interactive control-point markers (scaled per node, never reallocated)
+const NODE_SPHERE_GEO = new THREE.SphereGeometry(1, 20, 20);
+const NODE_RING_GEO = new THREE.RingGeometry(5.5, 7.0, 32);
+const NODE_PILLAR_GEO = new THREE.CylinderGeometry(0.25, 0.25, 1, 8);
+
 import { untanglePolyline3D, roundTightWallCorners3D } from '../wallGeometry';
 import { computeCorridor, getZone, getZoneColor, bermaWidth } from '../trackCorridor';
-import { TRACK_THEMES, TrackThemeId, calculateCrossSection } from '../trackProfile';
+import { TRACK_THEMES, TrackThemeId, calculateCrossSection, resolveRoadWidth } from '../trackProfile';
 import { computeBridgePillars } from '../bridgePillars';
 
 
@@ -471,7 +493,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
   showOutlines,
   showGuardrails = true,
   showEmbankments = true,
-  showRedRibbon = true,
+  showRedRibbon = false,
   showElectricZones = false,
   showLayers = false,
   isClosed = true,
@@ -483,6 +505,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
   enablePhysics = false,
   groundY = -1,
 }) => {
+  const effectiveShowEdges = showOutlines ?? showEdges;
   const themeConfig = TRACK_THEMES[trackThemeId] || TRACK_THEMES.f1_modern || TRACK_THEMES['f1'];
   const asphaltColor = themeConfig.asphaltColor;
   const pitAsphaltColor = themeConfig.pitAsphaltColor;
@@ -637,9 +660,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       // Elevamos o centro exatamente o valor do afundamento lateral máximo para que a cota mínima nunca fique abaixo da cota do terreno (pCurr.y >= 0).
       if (curr.banking) {
         const bankingRad = Math.abs((curr.banking * Math.PI) / 180);
-        // Distância do centro até à borda exterior da gravilha/muro
-        const maxHalfW = cross.halfWidth + (cross.shoulderWidth || 8.0) + (cross.barrierThickness || 1.0);
-        const yDrop = Math.sin(bankingRad) * maxHalfW;
+        const yDrop = Math.sin(bankingRad) * cross.halfWidth;
         pCurr.y += yDrop;
       }
 
@@ -657,7 +678,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
     }
 
     // Corredor partilhado com a física: muros SEMPRE presentes, bermas encolhem
-    const corridor = computeCorridor(spline, isClosed);
+    const corridor = computeCorridor(spline, isClosed, themeConfig);
     const scaleLArray = corridor.scaleL;
     const scaleRArray = corridor.scaleR;
     const suppressWallL: boolean[] = new Array(N).fill(false);
@@ -817,8 +838,13 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       const distR = hw + (getZone(spline[i], 'whiteLineWidth', 'R') + getZone(spline[i], 'curbYellowWidth', 'R') + getZone(spline[i], 'curbRedWidth', 'R') + getZone(spline[i], 'grassWidth', 'R') + getZone(spline[i], 'sandWidth', 'R') + getZone(spline[i], 'gravelWidth', 'R')) * sR + corridor.wallTR[i];
       wallOuterDistL.push(distL);
       wallOuterDistR.push(distR);
-      rawWallBaseInnerL.push(f.pos.clone().add(f.side.clone().multiplyScalar(distL - corridor.wallTL[i])));
-      rawWallBaseInnerR.push(f.pos.clone().sub(f.side.clone().multiplyScalar(distR - corridor.wallTR[i])));
+      const wallBaseL = f.pos.clone().add(f.side.clone().multiplyScalar(distL - corridor.wallTL[i]));
+      const wallBaseR = f.pos.clone().sub(f.side.clone().multiplyScalar(distR - corridor.wallTR[i]));
+      const minRoadY = Math.min(rawRoadL[i].y, rawRoadR[i].y);
+      if (wallBaseL.y < minRoadY) wallBaseL.y = minRoadY;
+      if (wallBaseR.y < minRoadY) wallBaseR.y = minRoadY;
+      rawWallBaseInnerL.push(wallBaseL);
+      rawWallBaseInnerR.push(wallBaseR);
     }
     const cleanRoadL = untanglePolyline3D(rawRoadL, isClosed);
     const cleanRoadR = untanglePolyline3D(rawRoadR, isClosed);
@@ -871,6 +897,25 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
     const totalTrackLen = cumDist[N - 1] + (isClosed && N >= 2 ? frames[N - 1].pos.distanceTo(frames[0].pos) : 0);
     const curbTiles = Math.max(1, Math.round(totalTrackLen / 4.0));
     const wallTiles = Math.max(1, Math.round(totalTrackLen / 6.0));
+
+    // Spatial hash grid for O(N) embankment clearance queries (replaces O(N^2) full scan)
+    const EMBANK_CELL_SIZE = 40;
+    const frameGrid = new Map<number, number[]>();
+    let maxFrameHalfWidth = 0;
+    const cellHash = (cx: number, cz: number) => cx * 73856093 ^ cz * 19349663;
+    for (let j = 0; j < N; j++) {
+      const fp = frames[j].pos;
+      if (frames[j].cross.halfWidth > maxFrameHalfWidth) {
+        maxFrameHalfWidth = frames[j].cross.halfWidth;
+      }
+      const key = cellHash(Math.floor(fp.x / EMBANK_CELL_SIZE), Math.floor(fp.z / EMBANK_CELL_SIZE));
+      let bucket = frameGrid.get(key);
+      if (!bucket) {
+        bucket = [];
+        frameGrid.set(key, bucket);
+      }
+      bucket.push(j);
+    }
 
     // Gera??o dos v?rtices de cada uma das 15 zonas
     for (let i = 0; i < N; i++) {
@@ -1076,18 +1121,30 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
           desiredSlope: number
         ): THREE.Vector3 => {
           let maxSafe = desiredSlope;
-          for (let j = 0; j < N; j++) {
-            const ringDiff = isClosed ? Math.min(Math.abs(i - j), N - Math.abs(i - j)) : Math.abs(i - j);
-            if (ringDiff <= 10) continue;
-            const q = frames[j];
-            const dx = q.pos.x - pWallOuter.x;
-            const dz = q.pos.z - pWallOuter.z;
-            const roadClear = q.cross.halfWidth + 8.5;
-            if (Math.abs(dx) > desiredSlope + roadClear || Math.abs(dz) > desiredSlope + roadClear) continue;
-            const along = dx * outDirX + dz * outDirZ;
-            const perp = Math.abs(dx * -outDirZ + dz * outDirX);
-            if (along > -roadClear && along < maxSafe + roadClear && perp < roadClear) {
-              maxSafe = Math.min(maxSafe, Math.max(0, along - roadClear));
+          const searchPad = desiredSlope + maxFrameHalfWidth + 8.5;
+          const minCx = Math.floor((pWallOuter.x - searchPad) / EMBANK_CELL_SIZE);
+          const maxCx = Math.floor((pWallOuter.x + searchPad) / EMBANK_CELL_SIZE);
+          const minCz = Math.floor((pWallOuter.z - searchPad) / EMBANK_CELL_SIZE);
+          const maxCz = Math.floor((pWallOuter.z + searchPad) / EMBANK_CELL_SIZE);
+          for (let cx = minCx; cx <= maxCx; cx++) {
+            for (let cz = minCz; cz <= maxCz; cz++) {
+              const bucket = frameGrid.get(cellHash(cx, cz));
+              if (!bucket) continue;
+              for (let b = 0; b < bucket.length; b++) {
+                const j = bucket[b];
+                const ringDiff = isClosed ? Math.min(Math.abs(i - j), N - Math.abs(i - j)) : Math.abs(i - j);
+                if (ringDiff <= 10) continue;
+                const q = frames[j];
+                const dx = q.pos.x - pWallOuter.x;
+                const dz = q.pos.z - pWallOuter.z;
+                const roadClear = q.cross.halfWidth + 8.5;
+                if (Math.abs(dx) > desiredSlope + roadClear || Math.abs(dz) > desiredSlope + roadClear) continue;
+                const along = dx * outDirX + dz * outDirZ;
+                const perp = Math.abs(dx * -outDirZ + dz * outDirX);
+                if (along > -roadClear && along < maxSafe + roadClear && perp < roadClear) {
+                  maxSafe = Math.min(maxSafe, Math.max(0, along - roadClear));
+                }
+              }
             }
           }
           if (maxSafe < 1.5 && f.pos.y > groundY + 2.0) {
@@ -1524,41 +1581,6 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
     const guardrailLeftGeo = createGeo(guardrailLeftVerts, guardrailLeftIndices, guardrailLeftColors, guardrailLeftUvs);
     const guardrailRightGeo = createGeo(guardrailRightVerts, guardrailRightIndices, guardrailRightColors, guardrailRightUvs);
 
-    // Faixa Vermelha de 1.8m nas bordas exteriores do asfalto (bem visível)
-    const redRibbonVerts: number[] = [];
-    const redRibbonIndices: number[] = [];
-    const ribbonW = 1.8;
-    for (let i = 0; i < N; i++) {
-      const nextIdx = (i + 1) % N;
-      const f = frames[i];
-      const hw = f.cross.halfWidth;
-      const pL = f.pos.clone().add(f.side.clone().multiplyScalar(hw));
-      const pR = f.pos.clone().sub(f.side.clone().multiplyScalar(hw));
-      const pL_out = pL.clone().add(f.side.clone().multiplyScalar(ribbonW));
-      const pR_out = pR.clone().sub(f.side.clone().multiplyScalar(ribbonW));
-
-      const yOff = 0.08;
-      redRibbonVerts.push(pL.x, pL.y + yOff, pL.z);
-      redRibbonVerts.push(pL_out.x, pL_out.y + yOff, pL_out.z);
-      redRibbonVerts.push(pR.x, pR.y + yOff, pR.z);
-      redRibbonVerts.push(pR_out.x, pR_out.y + yOff, pR_out.z);
-
-      const b0 = 4 * i;
-      const bn0 = 4 * nextIdx;
-      if (!suppressWallL[i] && !suppressWallL[nextIdx]) {
-        redRibbonIndices.push(b0, bn0, b0 + 1);
-        redRibbonIndices.push(b0 + 1, bn0, bn0 + 1);
-      }
-      if (!suppressWallR[i] && !suppressWallR[nextIdx]) {
-        redRibbonIndices.push(b0 + 2, b0 + 3, bn0 + 2);
-        redRibbonIndices.push(b0 + 3, bn0 + 3, bn0 + 2);
-      }
-    }
-    const redRibbonGeo = new THREE.BufferGeometry();
-    redRibbonGeo.setAttribute('position', new THREE.Float32BufferAttribute(redRibbonVerts, 3));
-    redRibbonGeo.setIndex(redRibbonIndices);
-    redRibbonGeo.computeVertexNormals();
-
     const outlineGeo = new THREE.BufferGeometry();
     outlineGeo.setAttribute('position', new THREE.Float32BufferAttribute(edgeLines, 3));
 
@@ -1608,7 +1630,6 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       tunnelLightGeo,
       tunnelLights,
       outlineGeo,
-      redRibbonGeo,
       startArchPos,
       archRotationY,
       startRoadWidth,
@@ -1715,7 +1736,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       // Closed track: P1..P12 behind Start/Finish (s < 0); Open track: staggered forward from start
       const sFront = isClosed ? -(4.5 + k * slotSpacing) : 12.0 + (maxSlots - 1 - k) * slotSpacing;
       const sp = sampler.sampleAt(sFront);
-      const roadW = sp.width || 18;
+      const roadW = resolveRoadWidth(sp.width, themeConfig);
       const boxW = Math.max(2.3, Math.min(3.5, roadW * 0.24));
       const latOffset = (k % 2 === 0 ? 1 : -1) * Math.min(4.2, roadW * 0.23);
       const latL = latOffset + boxW * 0.5;
@@ -1755,7 +1776,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
     yellowGeo.computeVertexNormals();
 
     return { whiteGeo, yellowGeo };
-  }, [spline, isClosed]);
+  }, [spline, isClosed, themeConfig]);
 
   // Pit-Entry + 3x 100m Approach Warning ("BOX 300m / 200m / 100m") + Pit-Exit Decals
   const pitApproachDecals = useMemo(() => {
@@ -2147,12 +2168,52 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
     return built;
   }, [fusedNetwork, branches, asphaltColor, themeConfig, grassColor, wallColor, spline, controlPoints, geometries]);
 
+  const redRibbonGeo = useMemo(() => {
+    if (!showRedRibbon || fusedNetwork || !geometries) return null;
+    const { frames, mainWallData } = geometries;
+    const { suppressWallL, suppressWallR } = mainWallData;
+    const N = frames.length;
+    if (N < 2) return null;
+    const verts: number[] = [];
+    const indices: number[] = [];
+    const ribbonW = 1.8;
+    const yOff = 0.08;
+    for (let i = 0; i < N; i++) {
+      const nextIdx = (i + 1) % N;
+      const f = frames[i];
+      const hw = f.cross.halfWidth;
+      const pLx = f.pos.x + f.side.x * hw;
+      const pLy = f.pos.y + f.side.y * hw + yOff;
+      const pLz = f.pos.z + f.side.z * hw;
+      const pRx = f.pos.x - f.side.x * hw;
+      const pRy = f.pos.y - f.side.y * hw + yOff;
+      const pRz = f.pos.z - f.side.z * hw;
+      verts.push(pLx, pLy, pLz);
+      verts.push(pLx + f.side.x * ribbonW, pLy + f.side.y * ribbonW, pLz + f.side.z * ribbonW);
+      verts.push(pRx, pRy, pRz);
+      verts.push(pRx - f.side.x * ribbonW, pRy - f.side.y * ribbonW, pRz - f.side.z * ribbonW);
+      const b0 = 4 * i;
+      const bn0 = 4 * nextIdx;
+      if (!suppressWallL[i] && !suppressWallL[nextIdx]) {
+        indices.push(b0, bn0, b0 + 1, b0 + 1, bn0, bn0 + 1);
+      }
+      if (!suppressWallR[i] && !suppressWallR[nextIdx]) {
+        indices.push(b0 + 2, b0 + 3, bn0 + 2, b0 + 3, bn0 + 3, bn0 + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }, [showRedRibbon, fusedNetwork, geometries]);
+
   // Pit Lane Geometries:
   // 1. Seamless road asphalt (overlapping tangent entry & exit)
   // 2. White limit lines
   // 3. Central dividing pit wall (with aerodynamic tapered impact wedges at both ends)
   const pitGeometries = useMemo(() => {
-    if (!pitSpline || pitSpline.length < 2 || !geometries) return null;
+    if (fusedNetwork || !pitSpline || pitSpline.length < 2 || !geometries) return null;
     const N = pitSpline.length;
     const { frames, pitEntryTrackIdx, pitIsOnLeftSide, pitZoneLength } = geometries;
 
@@ -2453,7 +2514,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       })(),
       pitShoulderGeo: createGeo(pitShoulderVerts, pitShoulderIndices)
     };
-  }, [pitSpline, geometries]);
+  }, [fusedNetwork, pitSpline, geometries]);
 
 function disposeGeometriesIn(obj: object | null | undefined) {
   if (!obj) return;
@@ -2501,6 +2562,7 @@ function disposeGeometriesIn(obj: object | null | undefined) {
   useEffect(() => () => disposeGeometriesIn(fusedNetwork), [fusedNetwork]);
   useEffect(() => () => disposeGeometriesIn(branchGeos), [branchGeos]);
   useEffect(() => () => disposeGeometriesIn(pitGeometries), [pitGeometries]);
+  useEffect(() => () => { redRibbonGeo?.dispose(); }, [redRibbonGeo]);
   useEffect(() => () => { boxPaintTex.dispose(); }, [boxPaintTex]);
   useEffect(() => () => { boxExitTex.dispose(); }, [boxExitTex]);
   useEffect(() => () => {
@@ -2546,9 +2608,10 @@ function disposeGeometriesIn(obj: object | null | undefined) {
       branches,
       pitSpline,
       geometries.corridor,
-      geometries.frames
+      geometries.frames,
+      themeConfig
     );
-  }, [spline, isClosed, branches, pitSpline, geometries?.corridor, geometries?.frames]);
+  }, [spline, isClosed, branches, pitSpline, geometries?.corridor, geometries?.frames, themeConfig]);
 
   useEffect(() => () => disposeGeometriesIn(trackProps), [trackProps]);
 
@@ -2720,7 +2783,7 @@ function disposeGeometriesIn(obj: object | null | undefined) {
       )}
 
       {/* Arestas Pretas Estilo SketchUp do Circuito e Ramais */}
-      {showEdges && (
+      {effectiveShowEdges && (
         fusedNetwork ? (
           <lineSegments geometry={fusedNetwork.outlineGeo}>
             <lineBasicMaterial color={outlineColor} linewidth={1} />
@@ -2734,6 +2797,28 @@ function disposeGeometriesIn(obj: object | null | undefined) {
               <lineSegments geometry={branchGeos.outlineGeo}>
                 <lineBasicMaterial color={outlineColor} linewidth={1} />
               </lineSegments>
+            )}
+          </>
+        )
+      )}
+
+      {/* Faixa Vermelha Guia das Bermas e Muros */}
+      {showRedRibbon && (
+        fusedNetwork ? (
+          <mesh geometry={fusedNetwork.ribbonGeo}>
+            <meshBasicMaterial color="#ef4444" transparent opacity={0.42} side={THREE.DoubleSide} depthWrite={false} />
+          </mesh>
+        ) : (
+          <>
+            {redRibbonGeo && (
+              <mesh geometry={redRibbonGeo}>
+                <meshBasicMaterial color="#ef4444" transparent opacity={0.42} side={THREE.DoubleSide} depthWrite={false} />
+              </mesh>
+            )}
+            {branchGeos?.redRibbonGeo && (
+              <mesh geometry={branchGeos.redRibbonGeo}>
+                <meshBasicMaterial color="#ef4444" transparent opacity={0.42} side={THREE.DoubleSide} depthWrite={false} />
+              </mesh>
             )}
           </>
         )
@@ -3065,20 +3150,24 @@ function disposeGeometriesIn(obj: object | null | undefined) {
 
       {/* 6.2 Pilares Estruturais Robustos de Betão & Vigas de Apoio de Viaduto (BRANCO PURO) */}
       {geometries.pillarGeo && (
-        <mesh geometry={geometries.pillarGeo} castShadow receiveShadow>
-          <meshStandardMaterial color="#ffffff" roughness={0.3} metalness={0.08} />
-        </mesh>
+        <TrimeshColliderWrap enabled={enablePhysics} geo={geometries.pillarGeo} surface="WALL" duplicateUpperWall={false}>
+          <mesh geometry={geometries.pillarGeo} castShadow receiveShadow>
+            <meshStandardMaterial color="#ffffff" roughness={0.3} metalness={0.08} />
+          </mesh>
+        </TrimeshColliderWrap>
       )}
       {geometries.crossBeamGeo && (
-        <mesh geometry={geometries.crossBeamGeo} castShadow receiveShadow>
-          <meshStandardMaterial color="#ffffff" roughness={0.3} metalness={0.08} />
-        </mesh>
+        <TrimeshColliderWrap enabled={enablePhysics} geo={geometries.crossBeamGeo} surface="WALL" duplicateUpperWall={false}>
+          <mesh geometry={geometries.crossBeamGeo} castShadow receiveShadow>
+            <meshStandardMaterial color="#ffffff" roughness={0.3} metalness={0.08} />
+          </mesh>
+        </TrimeshColliderWrap>
       )}
 
       {/* 6.3 Túnel Opcional por Ponto + Pórticos + Luzes LED e Iluminação Interior */}
       {geometries.tunnelGeo && (
         <group>
-          <TrimeshColliderWrap enabled={enablePhysics} geo={geometries.tunnelGeo} surface="WALL">
+          <TrimeshColliderWrap enabled={enablePhysics} geo={geometries.tunnelGeo} surface="WALL" duplicateUpperWall={false}>
             <mesh geometry={geometries.tunnelGeo} castShadow receiveShadow>
               <meshStandardMaterial color="#1e293b" roughness={0.75} metalness={0.15} side={THREE.DoubleSide} />
             </mesh>
@@ -3260,7 +3349,9 @@ function disposeGeometriesIn(obj: object | null | undefined) {
           {showControlPoints && branches && (() => {
             let nextSeqNum = controlPoints.length + 1;
             const isSameAsMain = (p: SplineNode) =>
-              controlPoints.some(cp => Math.hypot(cp.x - p.x, cp.y - p.y) < 1.0);
+              controlPoints.some(
+                (cp) => Math.hypot(cp.x - p.x, cp.y - p.y) < 1.0 && Math.abs((cp.z ?? 0) - (p.z ?? 0)) < 2.0
+              );
 
             return branches.map((branch) =>
               branch.points.map((bp, bpIdx) => {
@@ -3318,8 +3409,7 @@ function disposeGeometriesIn(obj: object | null | undefined) {
                       if (!dragNodeRef.current) document.body.style.cursor = 'default';
                     }}
                   >
-                    <mesh>
-                      <sphereGeometry args={[isSelected ? 4.2 : 3.0, 20, 20]} />
+                    <mesh geometry={NODE_SPHERE_GEO} scale={[isSelected ? 4.2 : 3.0, isSelected ? 4.2 : 3.0, isSelected ? 4.2 : 3.0]}>
                       <meshStandardMaterial
                         color={nodeColor}
                         emissive={nodeColor}
@@ -3332,14 +3422,12 @@ function disposeGeometriesIn(obj: object | null | undefined) {
                       <spriteMaterial map={getNumberSpriteTexture(seqNum)} transparent depthTest={false} />
                     </sprite>
                     {isSelected && (
-                      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-                        <ringGeometry args={[5.5, 7.0, 32]} />
+                      <mesh geometry={NODE_RING_GEO} rotation={[-Math.PI / 2, 0, 0]}>
                         <meshBasicMaterial color="#00f3ff" side={THREE.DoubleSide} />
                       </mesh>
                     )}
                     {Math.abs(bpZ) > 0.3 && (
-                      <mesh position={[0, -bpZ / 2, 0]}>
-                        <cylinderGeometry args={[0.25, 0.25, Math.abs(bpZ), 8]} />
+                      <mesh geometry={NODE_PILLAR_GEO} position={[0, -bpZ / 2, 0]} scale={[1, Math.abs(bpZ), 1]}>
                         <meshBasicMaterial color={nodeColor} transparent opacity={0.65} />
                       </mesh>
                     )}
@@ -3414,8 +3502,7 @@ function disposeGeometriesIn(obj: object | null | undefined) {
                   if (!dragNodeRef.current) document.body.style.cursor = 'default';
                 }}
               >
-                <mesh>
-                  <sphereGeometry args={[isSelected ? 4.5 : 3.0, 20, 20]} />
+                <mesh geometry={NODE_SPHERE_GEO} scale={[isSelected ? 4.5 : 3.0, isSelected ? 4.5 : 3.0, isSelected ? 4.5 : 3.0]}>
                   <meshStandardMaterial
                     color={nodeColor}
                     emissive={nodeColor}
@@ -3431,15 +3518,13 @@ function disposeGeometriesIn(obj: object | null | undefined) {
 
 
                 {isSelected && (
-                  <mesh rotation={[-Math.PI / 2, 0, 0]}>
-                    <ringGeometry args={[5.5, 7.0, 32]} />
+                  <mesh geometry={NODE_RING_GEO} rotation={[-Math.PI / 2, 0, 0]}>
                     <meshBasicMaterial color="#00f3ff" side={THREE.DoubleSide} />
                   </mesh>
                 )}
 
                 {Math.abs(cpZ) > 0.3 && (
-                  <mesh position={[0, -cpZ / 2, 0]}>
-                    <cylinderGeometry args={[0.25, 0.25, Math.abs(cpZ), 8]} />
+                  <mesh geometry={NODE_PILLAR_GEO} position={[0, -cpZ / 2, 0]} scale={[1, Math.abs(cpZ), 1]}>
                     <meshBasicMaterial color={isSelected ? '#00f3ff' : (cp.isTunnel ? '#a855f7' : '#f59e0b')} transparent opacity={0.65} />
                   </mesh>
                 )}

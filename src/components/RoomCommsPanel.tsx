@@ -13,6 +13,7 @@ import type { ChatMessage, RoomPlayerInfo } from '../multiplayer/types';
 import type { useRoomVoice } from '../multiplayer/useRoomVoice';
 
 function formatMsgTime(ts: number): string {
+  if (!Number.isFinite(ts)) return '';
   try {
     const d = new Date(ts);
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -38,13 +39,14 @@ export const LobbyChatBox: React.FC<LobbyChatBoxProps> = ({
 }) => {
   const [draft, setDraft] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
+  const lastMsgId = messages.length > 0 ? messages[messages.length - 1].id : null;
 
   useEffect(() => {
     const el = listRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length]);
+  }, [lastMsgId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -218,13 +220,14 @@ export const RoomCommsPanel: React.FC<RoomCommsPanelProps> = ({
 }) => {
   const [draft, setDraft] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
+  const lastMsgId = messages.length > 0 ? messages[messages.length - 1].id : null;
 
   useEffect(() => {
     const el = listRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length]);
+  }, [lastMsgId]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -267,7 +270,9 @@ export const RoomCommsPanel: React.FC<RoomCommsPanelProps> = ({
               borderRadius: 999,
             }}
           >
-            {voiceParticipants.length} {voiceParticipants.length === 1 ? 'na chamada' : 'na chamada'}
+            {voiceParticipants.length === 1
+              ? '1 piloto na chamada'
+              : `${voiceParticipants.length} pilotos na chamada`}
           </span>
         </div>
 
@@ -506,7 +511,7 @@ export const RoomCommsPanel: React.FC<RoomCommsPanelProps> = ({
                 }}
               >
                 {voice.isDeafened ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                <span>{voice.isDeafened ? 'Fones Mudados' : 'Fones ON'}</span>
+                <span>{voice.isDeafened ? 'Fones Mudos' : 'Fones ON'}</span>
               </button>
 
               <button

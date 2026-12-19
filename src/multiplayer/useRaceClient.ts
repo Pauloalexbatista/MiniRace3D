@@ -90,9 +90,14 @@ export function useRaceClient(enabled = true) {
   const reconnectAttemptRef = useRef<number>(0);
   const reconnectTimerRef = useRef<number | null>(null);
   const inviteNoticeTimerRef = useRef<number | null>(null);
+  const hostNoticeTimerRef = useRef<number | null>(null);
   const activeRoomRef = useRef<RoomDetail | null>(null);
   const selfIdRef = useRef<string | null>(null);
+  const reconnectTokenRef = useRef<string | null>(null);
   const presenceRef = useRef<ClientPresenceInfo | null>(null);
+  const lastProfileRef = useRef<DriverProfile | null>(null);
+  const voiceJoinStateRef = useRef<{ joined: boolean; muted: boolean }>({ joined: false, muted: false });
+  const rejoiningRoomCodeRef = useRef<string | null>(null);
   const voiceListenersRef = useRef<Set<(evt: VoiceServerEvent) => void>>(new Set());
 
   activeRoomRef.current = currentRoom;
@@ -139,20 +144,17 @@ export function useRaceClient(enabled = true) {
         }
         sendRaw({ type: 'list_rooms' });
 
-        // Attempt automatic rejoin if connection dropped during an active race
+        // Attempt automatic rejoin if connection dropped while in any room
         const prevRoom = activeRoomRef.current;
         const prevSelfId = selfIdRef.current;
-        if (
-          prevRoom &&
-          prevSelfId &&
-          (prevRoom.status === 'loading' ||
-            prevRoom.status === 'countdown' ||
-            prevRoom.status === 'racing')
-        ) {
+        if (prevRoom && prevSelfId) {
+          rejoiningRoomCodeRef.current = prevRoom.code;
           sendRaw({
             type: 'join_room',
             code: prevRoom.code,
             reconnectId: prevSelfId,
+            reconnectToken: reconnectTokenRef.current || undefined,
+            profile: lastProfileRef.current || undefined,
           });
         }
       };
@@ -247,21 +249,35 @@ export function useRaceClient(enabled = true) {
             break;
           }
           case 'room_joined': {
+            const wasRejoining = Boolean(rejoiningRoomCodeRef.current);
+            rejoiningRoomCodeRef.current = null;
+            lastRoomStatusRef.current = msg.room?.status || 'lobby';
             setSelfId(msg.selfId || null);
+            if (typeof msg.reconnectToken === 'string') {
+              reconnectTokenRef.current = msg.reconnectToken;
+            }
             setCurrentRoom(msg.room || null);
             setRoomMessages(Array.isArray(msg.chatHistory) ? msg.chatHistory : []);
             setPendingInvite(null);
             setErrorMsg(null);
+            if (wasRejoining && voiceJoinStateRef.current.joined) {
+              sendRaw({ type: 'voice_join', muted: voiceJoinStateRef.current.muted });
+            }
             break;
           }
           case 'room_updated': {
             if (msg.room) {
+              if (msg.room.status) lastRoomStatusRef.current = msg.room.status;
               setCurrentRoom(msg.room);
             }
             break;
           }
           case 'left_room': {
             remoteCarsRef.current.clear();
+            lastRoomStatusRef.current = 'lobby';
+            rejoiningRoomCodeRef.current = null;
+            reconnectTokenRef.current = null;
+            voiceJoinStateRef.current = { joined: false, muted: false };
             setCurrentRoom(null);
             setRoomMessages([]);
             setActiveCircuit(null);
@@ -284,7 +300,13 @@ export function useRaceClient(enabled = true) {
           case 'host_changed': {
             if (msg.newHostName) {
               setHostNotice(`👑 ${msg.newHostName} assumiu o papel de anfitrião da sala.`);
-              window.setTimeout(() => setHostNotice(null), 4000);
+              if (hostNoticeTimerRef.current !== null) {
+                window.clearTimeout(hostNoticeTimerRef.current);
+              }
+              hostNoticeTimerRef.current = window.setTimeout(() => {
+                hostNoticeTimerRef.current = null;
+                setHostNotice(null);
+              }, 4000);
             }
             break;
           }
@@ -297,7 +319,17 @@ export function useRaceClient(enabled = true) {
             setCountdownSync(null);
             setStandings([]);
             if (msg.room) setCurrentRoom(msg.room);
-            if (msg.circuitData) setActiveCircuit(msg.circuitData);
+            if (msg.circuitData) {
+              setActiveCircuit((prev) =>
+                prev &&
+                prev.id === msg.circuitData.id &&
+                prev.name === msg.circuitData.name &&
+                prev.savedAt === msg.circuitData.savedAt &&
+                (prev.controlPoints?.length ?? 0) === (msg.circuitData.controlPoints?.length ?? 0)
+                  ? prev
+                  : msg.circuitData
+              );
+            }
             if (Array.isArray(msg.aiRacers)) setAiRacers(msg.aiRacers);
             const humans = msg.room?.connectedHumans || msg.room?.players?.length || 1;
             setReadyProgress({ readyCount: 0, totalHumans: humans, readyIds: [] });
@@ -312,6 +344,7 @@ export function useRaceClient(enabled = true) {
             break;
           }
           case 'race_countdown': {
+            lastRoomStatusRef.current = msg.room?.status || 'countdown';
             if (msg.room) setCurrentRoom(msg.room);
             const startSrv = Number(msg.countdownStartServerMs);
             const goSrv = Number(msg.raceGoServerMs);
@@ -354,6 +387,8 @@ export function useRaceClient(enabled = true) {
 
             if (msg.finishDeadlineMs) {
               setFinishDeadlineLocalMs(Number(msg.finishDeadlineMs) - serverOffsetRef.current);
+            } else {
+              setFinishDeadlineLocalMs(null);
             }
 
             const nextStandings: RaceStandingEntry[] = Array.isArray(msg.standings)
@@ -381,6 +416,8 @@ export function useRaceClient(enabled = true) {
             const finalList: RaceStandingEntry[] = Array.isArray(msg.standings)
               ? msg.standings
               : [];
+            lastRoomStatusRef.current = 'finished';
+            setFinishDeadlineLocalMs(null);
             setStandings(finalList);
             setFinalStandings(finalList);
             setCurrentRoom((prev) => (prev ? { ...prev, status: 'finished' } : prev));
@@ -388,6 +425,7 @@ export function useRaceClient(enabled = true) {
           }
           case 'room_returned_lobby': {
             remoteCarsRef.current.clear();
+            lastRoomStatusRef.current = msg.room?.status || 'lobby';
             setActiveCircuit(null);
             setAiRacers([]);
             setReadyProgress(null);
@@ -399,6 +437,22 @@ export function useRaceClient(enabled = true) {
             break;
           }
           case 'error': {
+            if (rejoiningRoomCodeRef.current) {
+              rejoiningRoomCodeRef.current = null;
+              reconnectTokenRef.current = null;
+              lastRoomStatusRef.current = 'lobby';
+              voiceJoinStateRef.current = { joined: false, muted: false };
+              remoteCarsRef.current.clear();
+              setCurrentRoom(null);
+              setRoomMessages([]);
+              setActiveCircuit(null);
+              setAiRacers([]);
+              setReadyProgress(null);
+              setCountdownSync(null);
+              setStandings([]);
+              setFinishDeadlineLocalMs(null);
+              setFinalStandings(null);
+            }
             if (msg.message) {
               setErrorMsg(String(msg.message));
             }
@@ -432,6 +486,7 @@ export function useRaceClient(enabled = true) {
       if (pingTimer !== null) window.clearInterval(pingTimer);
       if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current);
       if (inviteNoticeTimerRef.current !== null) window.clearTimeout(inviteNoticeTimerRef.current);
+      if (hostNoticeTimerRef.current !== null) window.clearTimeout(hostNoticeTimerRef.current);
       try {
         wsRef.current?.close();
       } catch {
@@ -470,14 +525,25 @@ export function useRaceClient(enabled = true) {
   }, []);
 
   const sendVoiceJoin = useCallback(
-    (muted: boolean) => sendRaw({ type: 'voice_join', muted }),
+    (muted: boolean) => {
+      voiceJoinStateRef.current = { joined: true, muted };
+      return sendRaw({ type: 'voice_join', muted });
+    },
     [sendRaw]
   );
 
-  const sendVoiceLeave = useCallback(() => sendRaw({ type: 'voice_leave' }), [sendRaw]);
+  const sendVoiceLeave = useCallback(() => {
+    voiceJoinStateRef.current = { joined: false, muted: false };
+    return sendRaw({ type: 'voice_leave' });
+  }, [sendRaw]);
 
   const sendVoiceMute = useCallback(
-    (muted: boolean) => sendRaw({ type: 'voice_mute', muted }),
+    (muted: boolean) => {
+      if (voiceJoinStateRef.current.joined) {
+        voiceJoinStateRef.current.muted = muted;
+      }
+      return sendRaw({ type: 'voice_mute', muted });
+    },
     [sendRaw]
   );
 
@@ -500,6 +566,7 @@ export function useRaceClient(enabled = true) {
 
   const createRoom = useCallback(
     (params: CreateRoomParams) => {
+      lastProfileRef.current = { ...params.profile };
       setErrorMsg(null);
       return sendRaw({ type: 'create_room', ...params });
     },
@@ -508,6 +575,7 @@ export function useRaceClient(enabled = true) {
 
   const joinRoom = useCallback(
     (code: string, profile: DriverProfile) => {
+      lastProfileRef.current = { ...profile };
       setErrorMsg(null);
       return sendRaw({ type: 'join_room', code: code.trim().toUpperCase(), profile });
     },
@@ -517,6 +585,10 @@ export function useRaceClient(enabled = true) {
   const leaveRoom = useCallback(() => {
     sendRaw({ type: 'leave_room' });
     remoteCarsRef.current.clear();
+    lastRoomStatusRef.current = 'lobby';
+    rejoiningRoomCodeRef.current = null;
+    reconnectTokenRef.current = null;
+    voiceJoinStateRef.current = { joined: false, muted: false };
     setCurrentRoom(null);
     setRoomMessages([]);
     setActiveCircuit(null);
@@ -530,6 +602,9 @@ export function useRaceClient(enabled = true) {
 
   const updateProfile = useCallback(
     (profile: Partial<DriverProfile>) => {
+      if (lastProfileRef.current) {
+        lastProfileRef.current = { ...lastProfileRef.current, ...profile };
+      }
       sendRaw({ type: 'update_profile', profile });
     },
     [sendRaw]

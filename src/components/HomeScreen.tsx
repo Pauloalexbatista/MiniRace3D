@@ -26,7 +26,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     <div style={{
       width: '100%',
       boxSizing: 'border-box',
-      minHeight: '100vh',
+      height: '100%',
       overflowY: 'auto',
       background: 'radial-gradient(circle at 20% 20%, rgba(225, 29, 72, 0.16), transparent 45%), radial-gradient(circle at 80% 15%, rgba(56, 189, 248, 0.16), transparent 45%), linear-gradient(180deg, #060913 0%, #0f172a 100%)',
       color: '#f8fafc',

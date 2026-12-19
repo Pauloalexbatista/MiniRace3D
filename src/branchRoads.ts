@@ -141,6 +141,7 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
 
     const baseROffset = rOffset;
     const baseBOffset = bOffset;
+    const baseRedOffset = redCurbsVerts.length / 3;
     const baseWLOffset = wLOffset;
     const baseWROffset = wROffset;
 
@@ -400,9 +401,10 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
       const pWallBaseInnerL = pGravelL.clone();
       branchWallPosL[i] = pWallBaseInnerL.clone();
       const hL = suppressL ? 0 : effectiveWallH;
+      const wTL = Math.max(0.15, getZone(densePoints[i], 'wallThickness', 'L'));
       const pWallTopInnerL = pWallBaseInnerL.clone().add(new THREE.Vector3(0, hL, 0));
-      const pWallTopOuterL = pWallTopInnerL.clone().add(side.clone().multiplyScalar(barrierThickness));
-      const pWallBaseOuterL = pWallBaseInnerL.clone().add(side.clone().multiplyScalar(barrierThickness));
+      const pWallTopOuterL = pWallTopInnerL.clone().add(side.clone().multiplyScalar(wTL));
+      const pWallBaseOuterL = pWallBaseInnerL.clone().add(side.clone().multiplyScalar(wTL));
       wallLVerts.push(pWallBaseInnerL.x, pWallBaseInnerL.y, pWallBaseInnerL.z);
       wallLVerts.push(pWallTopInnerL.x, pWallTopInnerL.y, pWallTopInnerL.z);
       wallLVerts.push(pWallTopOuterL.x, pWallTopOuterL.y, pWallTopOuterL.z);
@@ -413,9 +415,10 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
       const pWallBaseInnerR = pGravelR.clone();
       branchWallPosR[i] = pWallBaseInnerR.clone();
       const hR = suppressR ? 0 : effectiveWallH;
+      const wTR = Math.max(0.15, getZone(densePoints[i], 'wallThickness', 'R'));
       const pWallTopInnerR = pWallBaseInnerR.clone().add(new THREE.Vector3(0, hR, 0));
-      const pWallTopOuterR = pWallTopInnerR.clone().sub(side.clone().multiplyScalar(barrierThickness));
-      const pWallBaseOuterR = pWallBaseInnerR.clone().sub(side.clone().multiplyScalar(barrierThickness));
+      const pWallTopOuterR = pWallTopInnerR.clone().sub(side.clone().multiplyScalar(wTR));
+      const pWallBaseOuterR = pWallBaseInnerR.clone().sub(side.clone().multiplyScalar(wTR));
       wallRVerts.push(pWallBaseInnerR.x, pWallBaseInnerR.y, pWallBaseInnerR.z);
       wallRVerts.push(pWallTopInnerR.x, pWallTopInnerR.y, pWallTopInnerR.z);
       wallRVerts.push(pWallTopOuterR.x, pWallTopOuterR.y, pWallTopOuterR.z);
@@ -430,19 +433,19 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
         roadIndices.push(v0, v2, v1);
         roadIndices.push(v1, v2, v3);
 
-        const b0 = baseBOffset + i * 4;
-        const bn0 = b0 + 4;
         // Só gerar faces de berma se ambos os frames NÃO estiverem suprimidos:
-        const addBandSide = (arr: number[], isL: boolean) => {
+        const addBandSide = (arr: number[], isL: boolean, customBase = baseBOffset) => {
+          const lb0 = customBase + i * 4;
+          const lbn0 = lb0 + 4;
           if (isL) {
             if (!suppressLArray[i] && !suppressLArray[i + 1]) {
-              arr.push(b0, bn0, b0 + 1);
-              arr.push(b0 + 1, bn0, bn0 + 1);
+              arr.push(lb0, lbn0, lb0 + 1);
+              arr.push(lb0 + 1, lbn0, lbn0 + 1);
             }
           } else {
             if (!suppressRArray[i] && !suppressRArray[i + 1]) {
-              arr.push(b0 + 2, b0 + 3, bn0 + 2);
-              arr.push(b0 + 3, bn0 + 3, bn0 + 2);
+              arr.push(lb0 + 2, lb0 + 3, lbn0 + 2);
+              arr.push(lb0 + 3, lbn0 + 3, lbn0 + 2);
             }
           }
         };
@@ -451,8 +454,8 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
         addBandSide(whiteLineIndices, false);
         addBandSide(yellowCurbsIndices, true);
         addBandSide(yellowCurbsIndices, false);
-        addBandSide(redCurbsIndices, true);
-        addBandSide(redCurbsIndices, false);
+        addBandSide(redCurbsIndices, true, baseRedOffset);
+        addBandSide(redCurbsIndices, false, baseRedOffset);
         addBandSide(grassIndices, true);
         addBandSide(grassIndices, false);
         addBandSide(sandIndices, true);
@@ -466,8 +469,8 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
           const wln0 = wl0 + 4;
           wallLIndices.push(wl0, wln0, wl0 + 1);
           wallLIndices.push(wl0 + 1, wln0, wln0 + 1);
-          wallLIndices.push(wl0 + 1, wln0, wln0 + 1, wl0 + 2);
-          wallLIndices.push(wl0 + 2, wln0, wln0 + 2);
+          wallLIndices.push(wl0 + 1, wl0 + 2, wln0 + 1);
+          wallLIndices.push(wl0 + 2, wln0 + 2, wln0 + 1);
           wallLIndices.push(wl0 + 2, wl0 + 3, wln0 + 2);
           wallLIndices.push(wl0 + 3, wln0 + 3, wln0 + 2);
         }
@@ -586,8 +589,14 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
           }
 
           const startWIdx = wallLVerts.length / 3;
+          const wTBranch = Math.max(0.15, getZone(densePoints[bIdx], 'wallThickness', isL ? 'L' : 'R'));
+          const wTMain = Math.max(
+            0.15,
+            bestSideIsL ? mainWallData.wallTL[bestMIdx] : mainWallData.wallTR[bestMIdx]
+          );
           for (let s = 0; s <= steps; s++) {
             const pt = curvePts[s];
+            const wTStep = wTBranch + (wTMain - wTBranch) * (s / steps);
             const pA = curvePts[Math.max(0, s - 1)];
             const pB = curvePts[Math.min(steps, s + 1)];
             const tan = new THREE.Vector3().subVectors(pB, pA);
@@ -601,8 +610,8 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
             if (outN.dot(toIsland) < 0) outN.negate();
 
             const pTopIn = pt.clone().add(new THREE.Vector3(0, effectiveWallH, 0));
-            const pTopOut = pTopIn.clone().addScaledVector(outN, barrierThickness);
-            const pBaseOut = pt.clone().addScaledVector(outN, barrierThickness);
+            const pTopOut = pTopIn.clone().addScaledVector(outN, wTStep);
+            const pBaseOut = pt.clone().addScaledVector(outN, wTStep);
 
             wallLVerts.push(pt.x, pt.y, pt.z);
             wallLVerts.push(pTopIn.x, pTopIn.y, pTopIn.z);
@@ -616,7 +625,7 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
               wallLIndices.push(c0, cn0, c0 + 1);
               wallLIndices.push(c0 + 1, cn0, cn0 + 1);
               wallLIndices.push(c0 + 1, cn0 + 1, c0 + 2);
-              wallLIndices.push(c0 + 2, cn0 + 1, c0 + 2);
+              wallLIndices.push(c0 + 2, cn0 + 1, cn0 + 2);
               wallLIndices.push(c0 + 2, c0 + 3, cn0 + 2);
               wallLIndices.push(c0 + 3, cn0 + 3, cn0 + 2);
             }

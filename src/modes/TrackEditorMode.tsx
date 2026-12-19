@@ -99,12 +99,22 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
   const [isLinkingRoad, setIsLinkingRoad] = useState<boolean>(false);
   const [linkStartNode, setLinkStartNode] = useState<SplineNode | null>(null);
   const [activeBranchId, setActiveBranchId] = useState<string | null>(null);
-  const historyRef = useRef<Array<{ controlPoints: SplineNode[]; branches: RoadBranch[]; isClosed: boolean }>>([]);
+  const historyRef = useRef<Array<{
+    controlPoints: SplineNode[];
+    branches: RoadBranch[];
+    isClosed: boolean;
+    pitEntryIndex: number | null;
+    pitExitIndex: number | null;
+    customPitNodes: SplineNode[] | null;
+  }>>([]);
   const pushHistory = () => {
     historyRef.current.push({
       controlPoints: controlPoints.map(p => ({ ...p })),
       branches: branches.map(b => ({ ...b, points: b.points.map(p => ({ ...p })) })),
-      isClosed
+      isClosed,
+      pitEntryIndex,
+      pitExitIndex,
+      customPitNodes: customPitNodes ? customPitNodes.map(p => ({ ...p })) : null
     });
     if (historyRef.current.length > 50) historyRef.current.shift();
   };
@@ -143,6 +153,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
   const [sprayRadius, setSprayRadius] = useState<number>(75);
   const [sprayIntensity, setSprayIntensity] = useState<number>(1.2);
   const [sprayCursorPos, setSprayCursorPos] = useState<[number, number] | null>(null);
+  const lastCursorPosRef = useRef<[number, number] | null>(null);
   const isSprayingRef = useRef<boolean>(false);
   const lastSprayPosRef = useRef<{ x: number; z: number } | null>(null);
 
@@ -177,7 +188,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
   const [showOutlines, setShowOutlines] = useState<boolean>(true);
   const [showGuardrails, setShowGuardrails] = useState<boolean>(true);
   const [showControlPoints, setShowControlPoints] = useState<boolean>(true);
-  const [showRedRibbon, setShowRedRibbon] = useState<boolean>(true);
+  const [showRedRibbon, setShowRedRibbon] = useState<boolean>(false);
   const [showEmbankments, setShowEmbankments] = useState<boolean>(true);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
 
@@ -227,15 +238,17 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     setShowMapOverlay(false);
     setStudioTab('track2d');
     setIsStudioOpen(true);
+    setIsCreatingRoad(true);
+    setIsDrawingPit(false);
     handleCameraPreset('top');
     try {
       localStorage.removeItem('minirace3d_current_draft');
     } catch {}
-    showToast('? Nova pista iniciada! Clica no cho para colocar o Ponto #1.');
-    setTimeout(() => showToast(null), 3500);
+    showToast('✓ Nova pista iniciada! Clica no chão para colocar o Ponto #1.', 3500);
   };
 
   const handleAmplitudeChange = (amp: number) => {
+    pushHistory();
     setElevationAmplitude(amp);
     if (!currentRawTrack) return;
     const baseCP = parseStudioControlPoints(currentRawTrack.svg_data, 0.9, 18, isClosed);
@@ -296,24 +309,41 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     return selectedPointIndex !== null ? (controlPoints[selectedPointIndex] ?? null) : null;
   }, [selectedBranchNode, branches, selectedPointIndex, controlPoints]);
 
+  const keyHandlersRef = useRef({
+    deleteSelected: () => {},
+    undo: () => {},
+    clearSelection: () => {},
+  });
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const active = document.activeElement;
+      const isInput = Boolean(
+        active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')
+      );
+
       if (e.code === 'Escape') {
-        setSelectedPointIndex(null);
-        setSelectedBranchNode(null);
-        setIsCreatingRoad(false);
-        setIsLinkingRoad(false);
-        setActiveBranchId(null);
-        setLinkStartNode(null);
-        showToast("?? Memria limpa e seleo desmarcada.");
-        setTimeout(() => showToast(null), 2000);
+        keyHandlersRef.current.clearSelection();
+        return;
       }
 
-      const active = document.activeElement;
-      const isInput = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !isInput) {
+        e.preventDefault();
+        keyHandlersRef.current.undo();
+        return;
+      }
 
       if ((e.code === 'Delete' || e.code === 'Backspace') && (selectedPointIndex !== null || selectedBranchNode !== null) && !isInput) {
-        handleDeleteSelectedPoint();
+        keyHandlersRef.current.deleteSelected();
       }
 
       if (e.code === 'KeyL' && !e.repeat && !isInput) {
@@ -435,6 +465,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
 
   const handleUpdateNodeProperties = (updates: Partial<SplineNode>, applyToAll: boolean = false) => {
     if (applyToAll) {
+      pushHistory();
       setControlPoints(prev => prev.map(p => ({ ...p, ...updates })));
       setBranches(prev => prev.map(b => ({ ...b, points: b.points.map(bp => ({ ...bp, ...updates })) })));
       showToast('✓ Perfil aplicado a toda a pista!');
@@ -484,6 +515,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
 
   // Limita a inclinação longitudinal entre pontos consecutivos (ex: 0.18 = 18%)
   const handleLimitGrade = (maxGrade: number) => {
+    pushHistory();
     setElevationType('custom');
     setControlPoints(prev => {
       const n = prev.length;
@@ -513,13 +545,27 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
 
   const handleSetAsStartPoint = () => {
     if (selectedPointIndex === null || selectedPointIndex === 0) return;
+    pushHistory();
     const k = selectedPointIndex;
+    const N = controlPoints.length;
     setControlPoints(prev => {
       return [...prev.slice(k), ...prev.slice(0, k)].map((p, idx) => ({
         ...p,
         nodeIndex: idx
       }));
     });
+    if (N > 0) {
+      setBranches(prev => prev.map(b => ({
+        ...b,
+        points: b.points.map(bp =>
+          typeof bp.linkedMainNodeIndex === 'number'
+            ? { ...bp, linkedMainNodeIndex: (bp.linkedMainNodeIndex - k + N) % N }
+            : bp
+        )
+      })));
+      setPitEntryIndex(prev => (prev !== null ? (prev - k + N) % N : null));
+      setPitExitIndex(prev => (prev !== null ? (prev - k + N) % N : null));
+    }
     setSelectedPointIndex(0);
     setResetTrigger(prev => prev + 1);
   };
@@ -578,20 +624,36 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     const nextSide = pitSide === 'left' ? 'right' : 'left';
     setPitSide(nextSide);
     if (pitEntryIndex !== null && pitExitIndex !== null && pitEntryIndex !== pitExitIndex) {
-      const offset = nextSide === 'left' ? 18 : -18;
+      const offset = nextSide === 'left' ? pitOffset : -pitOffset;
       const generated = generatePitLaneFromNodes(controlPoints, pitEntryIndex, pitExitIndex, offset);
       setCustomPitNodes(generated);
     }
   };
 
-    const handleReverseTrack = () => {
+  const handleReverseTrack = () => {
     if (controlPoints.length < 2) return;
     pushHistory();
+    const N = controlPoints.length;
     setControlPoints(prev => [...prev].reverse().map((p, idx) => ({ ...p, nodeIndex: idx })));
+    setBranches(prev => prev.map(b => ({
+      ...b,
+      points: b.points.map(bp =>
+        typeof bp.linkedMainNodeIndex === 'number'
+          ? { ...bp, linkedMainNodeIndex: N - 1 - bp.linkedMainNodeIndex }
+          : bp
+      )
+    })));
+    if (pitEntryIndex !== null && pitExitIndex !== null) {
+      setPitEntryIndex(N - 1 - pitExitIndex);
+      setPitExitIndex(N - 1 - pitEntryIndex);
+    } else if (pitEntryIndex !== null) {
+      setPitEntryIndex(N - 1 - pitEntryIndex);
+    } else if (pitExitIndex !== null) {
+      setPitExitIndex(N - 1 - pitExitIndex);
+    }
     setSelectedPointIndex(0);
     setResetTrigger(prev => prev + 1);
-    showToast("🔄 Sentido da pista invertido!");
-    setTimeout(() => showToast(null), 2500);
+    showToast("🔄 Sentido da pista invertido!", 2500);
   };
 
   const handleApplyGlobalDefaults = (defaults: {
@@ -627,8 +689,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     });
     setControlPoints(prev => prev.map(applyToNode));
     setBranches(prev => prev.map(b => ({ ...b, points: b.points.map(applyToNode) })));
-    showToast("📐 Perfil padrão aplicado a toda a pista e Box!");
-    setTimeout(() => showToast(null), 2500);
+    showToast("📐 Perfil padrão aplicado a toda a pista e Box!", 2500);
   };
 
   const handleClearPitLane = () => {
@@ -656,14 +717,27 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     if (selectedPointIndex === null || controlPoints.length === 0) return;
     setElevationType('custom');
     const idxToRemove = selectedPointIndex;
+    const remainingLen = controlPoints.length - 1;
     setControlPoints(prev => {
       const remaining = prev.filter((_, idx) => idx !== idxToRemove).map((p, idx) => ({ ...p, nodeIndex: idx }));
       return remaining;
     });
-    setSelectedPointIndex(prev => {
-      if (prev === null || controlPoints.length <= 1) return null;
-      return Math.min(prev, controlPoints.length - 2);
-    });
+    setBranches(prev => prev.map(b => ({
+      ...b,
+      points: b.points.map(bp => {
+        if (typeof bp.linkedMainNodeIndex !== 'number') return bp;
+        if (bp.linkedMainNodeIndex === idxToRemove) {
+          return { ...bp, linkedMainNodeIndex: undefined };
+        }
+        if (bp.linkedMainNodeIndex > idxToRemove) {
+          return { ...bp, linkedMainNodeIndex: bp.linkedMainNodeIndex - 1 };
+        }
+        return bp;
+      })
+    })));
+    setPitEntryIndex(prev => (prev === null ? null : prev === idxToRemove ? null : prev > idxToRemove ? prev - 1 : prev));
+    setPitExitIndex(prev => (prev === null ? null : prev === idxToRemove ? null : prev > idxToRemove ? prev - 1 : prev));
+    setSelectedPointIndex(remainingLen <= 0 ? null : Math.min(idxToRemove, remainingLen - 1));
     setResetTrigger(prev => prev + 1);
   };
 
@@ -703,16 +777,44 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     }
 
     if (selectedPointIndex === null || controlPoints.length === 0) return;
+    pushHistory();
     setElevationType('custom');
     const idx = selectedPointIndex;
-    const nextIdx = (idx + 1) % controlPoints.length;
     const pCurr = controlPoints[idx];
-    const pNext = controlPoints[nextIdx];
+    const isOpenEnd = !isClosed && idx === controlPoints.length - 1;
+
+    let newX: number;
+    let newY: number;
+    let newZ: number;
+    let pNext: SplineNode;
+
+    if (isOpenEnd) {
+      pNext = pCurr;
+      if (controlPoints.length >= 2) {
+        const pPrev = controlPoints[idx - 1];
+        const dx = pCurr.x - pPrev.x;
+        const dy = pCurr.y - pPrev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const step = 30;
+        newX = Math.round((pCurr.x + (dx / len) * step) * 10) / 10;
+        newY = Math.round((pCurr.y + (dy / len) * step) * 10) / 10;
+      } else {
+        newX = Math.round((pCurr.x + 25) * 10) / 10;
+        newY = pCurr.y;
+      }
+      newZ = pCurr.z ?? 0;
+    } else {
+      const nextIdx = (idx + 1) % controlPoints.length;
+      pNext = controlPoints[nextIdx];
+      newX = (pCurr.x + pNext.x) / 2;
+      newY = (pCurr.y + pNext.y) / 2;
+      newZ = ((pCurr.z ?? 0) + (pNext.z ?? 0)) / 2;
+    }
 
     const newPoint: SplineNode = {
-      x: (pCurr.x + pNext.x) / 2,
-      y: (pCurr.y + pNext.y) / 2,
-      z: ((pCurr.z ?? 0) + (pNext.z ?? 0)) / 2,
+      x: newX,
+      y: newY,
+      z: newZ,
       width: ((pCurr.width || 18) + (pNext.width || 18)) / 2,
       banking: ((pCurr.banking || 0) + (pNext.banking || 0)) / 2,
       isTunnel: Boolean(pCurr.isTunnel && pNext.isTunnel),
@@ -730,7 +832,17 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
 
     const updated = [...controlPoints];
     updated.splice(idx + 1, 0, newPoint);
-    setControlPoints(updated);
+    setControlPoints(updated.map((p, i) => ({ ...p, nodeIndex: i })));
+    setBranches(prev => prev.map(b => ({
+      ...b,
+      points: b.points.map(bp =>
+        typeof bp.linkedMainNodeIndex === 'number' && bp.linkedMainNodeIndex > idx
+          ? { ...bp, linkedMainNodeIndex: bp.linkedMainNodeIndex + 1 }
+          : bp
+      )
+    })));
+    setPitEntryIndex(prev => (prev !== null && prev > idx ? prev + 1 : prev));
+    setPitExitIndex(prev => (prev !== null && prev > idx ? prev + 1 : prev));
     setSelectedPointIndex(idx + 1);
     setResetTrigger(prev => prev + 1);
   };
@@ -995,6 +1107,8 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     setPitExitIndex(null);
     setShowMapModal(false);
     setShowControlPoints(true);
+    setIsCreatingRoad(true);
+    setIsDrawingPit(false);
     setCameraMode('orbit');
     handleCameraPreset('top');
     setResetTrigger(prev => prev + 1);
@@ -1047,7 +1161,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
 
     pushHistory();
 
-    // 1. SE A PISTA PRINCIPAL AINDA NO EST FECHADA:
+    // 1. SE A PISTA PRINCIPAL AINDA NÃO ESTÁ FECHADA:
     // Estamos a desenhar a Pista Principal sequencialmente (Ponto 1, 2, 3...)
     if (!isClosed) {
       const tooClose = controlPoints.some(p => Math.hypot(p.x - x, p.y - z) < 8);
@@ -1110,8 +1224,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
           return b;
         }));
         setSelectedBranchNode({ branchId: selectedBranchNode.branchId, nodeIndex: branch.points.length });
-        showToast("✓ Estrada estendida!");
-        setTimeout(() => showToast(null), 2000);
+        showToast("✓ Estrada estendida!", 2000);
         return;
       }
     }
@@ -1139,8 +1252,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
       setBranches(prev => [...prev, newBranch]);
       setSelectedBranchNode({ branchId: newBranchId, nodeIndex: 1 });
       setSelectedPointIndex(null);
-      showToast(`✓ Nova estrada criada a partir do Ponto #${selectedPointIndex + 1}!`);
-      setTimeout(() => showToast(null), 3000);
+      showToast(`✓ Nova estrada criada a partir do Ponto #${selectedPointIndex + 1}!`, 3000);
       return;
     }
 
@@ -1161,8 +1273,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     const newBranchId = 'branch_' + Date.now();
     setBranches(prev => [...prev, { id: newBranchId, points: [newPt] }]);
     setSelectedBranchNode({ branchId: newBranchId, nodeIndex: 0 });
-    showToast("🛣️ Ponto #1 da nova estrada colocado.");
-    setTimeout(() => showToast(null), 3000);
+    showToast("🛣️ Ponto #1 da nova estrada colocado.", 3000);
   };
 
   const handleUndoLastPoint = () => {
@@ -1171,10 +1282,12 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
       setControlPoints(lastState.controlPoints);
       setBranches(lastState.branches);
       setIsClosed(lastState.isClosed);
+      setPitEntryIndex(lastState.pitEntryIndex);
+      setPitExitIndex(lastState.pitExitIndex);
+      setCustomPitNodes(lastState.customPitNodes);
       setSelectedPointIndex(null);
       setSelectedBranchNode(null);
-      showToast("\u21A9 \u00DAltimo movimento anulado!");
-      setTimeout(() => showToast(null), 2000);
+      showToast("↩ Último movimento anulado!", 2000);
       return;
     }
 
@@ -1191,16 +1304,14 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
       });
       setSelectedBranchNode(null);
       setSelectedPointIndex(null);
-      showToast("\u21A9 \u00DAltima estrada/ponto anulado!");
-      setTimeout(() => showToast(null), 2000);
+      showToast("↩ Última estrada/ponto anulado!", 2000);
       return;
     }
 
     if (controlPoints.length > 0) {
       setControlPoints(prev => prev.slice(0, prev.length - 1));
       setSelectedPointIndex(null);
-      showToast("\u21A9 \u00DAltimo ponto anulado!");
-      setTimeout(() => showToast(null), 2000);
+      showToast("↩ Último ponto anulado!", 2000);
     }
   };
 
@@ -1210,14 +1321,14 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     setSelectedBranchNode(null);
     setIsCreatingRoad(false);
     setIsLinkingRoad(false);
+    setIsDrawingPit(false);
     setActiveBranchId(null);
     setLinkStartNode(null);
-    showToast("?? Memria limpa e seleo desmarcada.");
-    setTimeout(() => showToast(null), 2000);
+    showToast("✓ Memória limpa e seleção desmarcada.", 2000);
   };
 
   const handleClearTrackToZero = () => {
-    historyRef.current = [];
+    pushHistory();
     setControlPoints([]);
     setBranches([]);
     setSceneryPatches([]);
@@ -1227,11 +1338,30 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
     setCustomPitNodes(null);
     setPitEntryIndex(null);
     setPitExitIndex(null);
+    setIsCreatingRoad(true);
+    setIsDrawingPit(false);
     try {
       localStorage.removeItem('minirace3d_current_draft');
     } catch {}
-    showToast('? Pista limpa! Clica no cho para comear o Ponto #1.');
-    setTimeout(() => showToast(null), 3000);
+    showToast('✓ Pista limpa! Clica no chão para começar o Ponto #1.', 3000);
+  };
+
+  keyHandlersRef.current = {
+    deleteSelected: handleDeleteSelectedPoint,
+    undo: handleUndoLastPoint,
+    clearSelection: handleClearSelection,
+  };
+
+  const handleStartPlayMode = () => {
+    if (controlPoints.length < 3) {
+      showToast('⚠️ Coloca pelo menos 3 pontos para testar a pista!', 3000);
+      return;
+    }
+    setIsDrawingPit(false);
+    setIsCreatingRoad(false);
+    setIsStudioOpen(false);
+    setCameraMode('chase');
+    setRaceStartTrigger(prev => prev + 1);
   };
 
   const handleMovePoint = (index: number, newX: number, newY: number) => {
@@ -1301,16 +1431,30 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
       );
     }
 
+    historyRef.current = [];
     setTrackName(circuit.name);
     setControlPoints(loadedPoints);
     setBranches(loadedBranches);
     setSceneryPatches(loadedScenery);
     setSelectedBranchNode(null);
     setCustomPitNodes(loadedPitNodes);
+    setPitEntryIndex(null);
+    setPitExitIndex(null);
+    setIsDrawingPit(false);
+    setIsCreatingRoad(false);
+    setIsLinkingRoad(false);
+    setActiveBranchId(null);
+    setLinkStartNode(null);
     setIsClosed(loadedClosed);
     if (circuit.mapImageUrl !== undefined) {
       setMapImageUrl(circuit.mapImageUrl);
       setShowMapOverlay(Boolean(circuit.mapImageUrl));
+    } else {
+      setMapImageUrl(null);
+      setShowMapOverlay(false);
+      setMapOffsetX(0);
+      setMapOffsetZ(0);
+      setMapRotation(0);
     }
     if (circuit.mapSize !== undefined) setMapSize(circuit.mapSize);
     if (circuit.mapOffsetX !== undefined) setMapOffsetX(circuit.mapOffsetX);
@@ -1352,6 +1496,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
   });
 
   const handleResetTrackToFourPoints = () => {
+    pushHistory();
     setElevationType('custom');
     const starter: SplineNode[] = [
       { x: -180, y: -100, z: 0, width: 18, shoulderWidth: 6.5, banking: 0, nodeIndex: 0 },
@@ -1396,7 +1541,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
       {(saveSuccessMsg || localToastMsg) && (
         <div style={{
           position: 'absolute',
-          top: 18,
+          top: 64,
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 10000,
@@ -1545,7 +1690,11 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
           }}
           onPointerMove={(e) => {
             if (studioTab === 'scenery') {
-              setSprayCursorPos([e.point.x, e.point.z]);
+              const prevCursor = lastCursorPosRef.current;
+              if (!prevCursor || Math.hypot(e.point.x - prevCursor[0], e.point.z - prevCursor[1]) >= 2.0) {
+                lastCursorPosRef.current = [e.point.x, e.point.z];
+                setSprayCursorPos([e.point.x, e.point.z]);
+              }
               if (isSprayingRef.current && activeSpray) {
                 const last = lastSprayPosRef.current;
                 const minStep = activeSpray === 'eraser' ? sprayRadius * 0.3 : sprayRadius * 0.55;
@@ -1563,6 +1712,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
           onPointerLeave={() => {
             isSprayingRef.current = false;
             lastSprayPosRef.current = null;
+            lastCursorPosRef.current = null;
             setSprayCursorPos(null);
           }}
           onClick={(e) => {
@@ -1592,7 +1742,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
           sprayRadius={sprayRadius}
         />
 
-        <Physics gravity={PHYSICS_GRAVITY} timeStep={1 / 60} interpolate={true}>
+        <Physics gravity={PHYSICS_GRAVITY} timeStep={1 / 60} interpolate={true} paused={isDraggingNode}>
           {/* Chão sólido infinito de segurança */}
           <RigidBody type="fixed" friction={0.05} restitution={0.05}>
             <CuboidCollider args={SAFETY_FLOOR_ARGS} position={safetyFloorPos} />
@@ -1600,7 +1750,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
 
           {true && (
             <Track3D
-              enablePhysics={true}
+              enablePhysics={!isDraggingNode}
               groundY={groundY}
               spline={currentSpline}
             controlPoints={controlPoints}
@@ -1623,8 +1773,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
                   return b;
                 }));
                 setSelectedBranchNode(null);
-                showToast("✓ Estradas unidas!");
-                setTimeout(() => showToast(null), 3000);
+                showToast("✓ Estradas unidas!", 3000);
                 return;
               }
 
@@ -1640,8 +1789,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
                 };
                 setBranches(prev => [...prev, newBranch]);
                 setSelectedPointIndex(null); // LIMPA A MEMORIA!
-                showToast(`✓ Estrada criada a unir Ponto #${selectedPointIndex + 1} a esta estrada!`);
-                setTimeout(() => showToast(null), 3000);
+                showToast(`✓ Estrada criada a unir Ponto #${selectedPointIndex + 1} a esta estrada!`, 3000);
                 return;
               }
 
@@ -1670,9 +1818,9 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
               if (!isClosed && controlPoints.length >= 3 && idx === 0) {
                 pushHistory();
                 setIsClosed(true);
+                setIsCreatingRoad(false);
                 setSelectedPointIndex(null);
-                showToast("✓ Circuito fechado com sucesso!");
-                setTimeout(() => showToast(null), 3000);
+                showToast("✓ Circuito fechado com sucesso!", 3000);
                 return;
               }
 
@@ -1694,8 +1842,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
                 }));
                 setSelectedBranchNode(null);
                 setSelectedPointIndex(null); // Conclui e limpa a memoria!
-                showToast(`✓ Estrada unida ao Ponto #${idx + 1} com sucesso!`);
-                setTimeout(() => showToast(null), 3000);
+                showToast(`✓ Estrada unida ao Ponto #${idx + 1} com sucesso!`, 3000);
                 return;
               }
 
@@ -1714,8 +1861,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
                 };
                 setBranches(prev => [...prev, newBranch]);
                 setSelectedPointIndex(null); // LIMPA A MEMORIA PARA NAO CONTINUAR A LIGAR EM CADEIA!
-                showToast(`✓ Estrada criada a unir Ponto #${selectedPointIndex + 1} e Ponto #${idx + 1}!`);
-                setTimeout(() => showToast(null), 3000);
+                showToast(`✓ Estrada criada a unir Ponto #${selectedPointIndex + 1} e Ponto #${idx + 1}!`, 3000);
                 return;
               }
 
@@ -1725,7 +1871,10 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
               setSelectedBranchNode(null);
             }}
             onMovePoint={handleMovePoint}
-            onDragStateChange={(drag) => setIsDraggingNode(drag)}
+            onDragStateChange={(drag) => {
+              if (drag) pushHistory();
+              setIsDraggingNode(drag);
+            }}
             showOutlines={showOutlines}
             showGuardrails={showGuardrails && (!isStudioOpen || studioTab !== 'track2d')}
             showEmbankments={showEmbankments}
@@ -1781,7 +1930,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
           );
         })}
         {/* 3D CAR CONTROLLER & PHYSICS (RAPIER 3D) */}
-        {isClosed && currentSpline.length > 2 && (
+        {controlPoints.length >= 3 && currentSpline.length > 2 && (
           <RapierCarController
             spline={currentSpline}
             controlPoints={controlPoints}
@@ -2208,11 +2357,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
 
           {/* BOTÃO CORRER */}
           <button
-            onClick={() => {
-              setIsStudioOpen(false);
-              setCameraMode('chase');
-              setRaceStartTrigger(prev => prev + 1);
-            }}
+            onClick={handleStartPlayMode}
             title="Fechar estúdio e acelerar a fundo na pista"
             style={{
               background: 'linear-gradient(135deg, #10b981, #059669)',
@@ -2234,30 +2379,6 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
           </button>
         </div>
       </header>
-
-      {/* TOAST CONFIRMAÇÃO DE GRAVAÇÃO */}
-      {saveSuccessMsg && (
-        <div style={{
-          position: 'fixed',
-          top: 64,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          background: 'rgba(16, 185, 129, 0.95)',
-          color: '#ffffff',
-          padding: '8px 18px',
-          borderRadius: 8,
-          fontSize: 12,
-          fontWeight: 800,
-          boxShadow: '0 8px 24px rgba(16, 185, 129, 0.4)',
-          zIndex: 1200,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6
-        }}>
-          <CheckCircle2 size={16} />
-          <span>{saveSuccessMsg}</span>
-        </div>
-      )}
 
       {/* MODAL: OS MEUS CIRCUITOS */}
       {showSavedModal && (
@@ -2562,7 +2683,10 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
         }}
         onClearSelection={handleClearSelection}
         isClosed={isClosed}
-        onToggleClosed={() => setIsClosed(!isClosed)}
+        onToggleClosed={() => {
+          pushHistory();
+          setIsClosed(!isClosed);
+        }}
         onUndoPoint={handleUndoLastPoint}
         onClearTrack={handleClearTrackToZero}
         trackLength={trackStats.length || 0}
@@ -2589,11 +2713,10 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
             if (!next) {
               setSelectedPointIndex(null);
               setSelectedBranchNode(null);
-              showToast("Modo Construção DESLIGADO. Não cria novas estradas.");
+              showToast("Modo Construção DESLIGADO. Não cria novas estradas.", 2500);
             } else {
-              showToast("Modo Construção ATIVADO. Podes desenhar estradas.");
+              showToast("Modo Construção ATIVADO. Podes desenhar estradas.", 2500);
             }
-            setTimeout(() => showToast(null), 2500);
             return next;
           });
         }}
@@ -2665,11 +2788,7 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
         sceneryPatchCount={sceneryPatches.length}
         onUndoSceneryPatch={() => setSceneryPatches(prev => prev.slice(0, -1))}
         onClearSceneryPatches={() => setSceneryPatches([])}
-        onEnterPlayMode={() => {
-          isStudioOpen && setIsStudioOpen(false);
-          setCameraMode('chase');
-          setRaceStartTrigger(prev => prev + 1);
-        }}
+        onEnterPlayMode={handleStartPlayMode}
         onResetCar={() => setResetTrigger(prev => prev + 1)}
       />
 

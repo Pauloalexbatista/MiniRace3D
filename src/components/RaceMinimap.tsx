@@ -4,6 +4,7 @@ import type { RoadBranch, SplineNode } from '../tracks';
 export interface MinimapDriverDot {
   id: string;
   x: number;
+  y?: number;
   z: number;
   color: string;
   isMe: boolean;
@@ -35,6 +36,7 @@ export const RaceMinimap: React.FC<RaceMinimapProps> = React.memo(({
   circuitName,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
 
   const proj = useMemo(() => {
     let minX = Infinity;
@@ -43,6 +45,7 @@ export const RaceMinimap: React.FC<RaceMinimapProps> = React.memo(({
     let maxZ = -Infinity;
 
     const consider = (x: number, z: number) => {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return;
       if (x < minX) minX = x;
       if (x > maxX) maxX = x;
       if (z < minZ) minZ = z;
@@ -80,64 +83,94 @@ export const RaceMinimap: React.FC<RaceMinimapProps> = React.memo(({
     return { toPx };
   }, [spline, branches, pitSpline]);
 
+  const staticTrackCanvas = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const off = document.createElement('canvas');
+    off.width = Math.round(WIDTH * dpr);
+    off.height = Math.round(HEIGHT * dpr);
+    const ctx = off.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+    const drawPath = (pts: SplineNode[], closed: boolean, stroke: string, lineWidth: number) => {
+      if (!pts || pts.length < 2) return;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+        const [px, py] = proj.toPx(pt.x, pt.y);
+        if (!started) {
+          ctx.moveTo(px, py);
+          started = true;
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+      if (!started) return;
+      if (closed) ctx.closePath();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    };
+
+    if (branches) {
+      for (const b of branches) {
+        drawPath(b.points, false, 'rgba(250, 204, 21, 0.5)', 3);
+      }
+    }
+    if (pitSpline && pitSpline.length >= 2) {
+      drawPath(pitSpline, false, 'rgba(250, 204, 21, 0.55)', 3);
+    }
+
+    // Main track outer border + asphalt core
+    drawPath(spline, isClosed, 'rgba(148, 163, 184, 0.45)', 7.5);
+    drawPath(spline, isClosed, '#334155', 4.5);
+
+    // Start / finish line marker at spline[0] with fixed screen-pixel length
+    if (spline.length >= 2 && Number.isFinite(spline[0].x) && Number.isFinite(spline[0].y) && Number.isFinite(spline[1].x) && Number.isFinite(spline[1].y)) {
+      const [x0, y0] = proj.toPx(spline[0].x, spline[0].y);
+      const [x1, y1] = proj.toPx(spline[1].x, spline[1].y);
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const halfPx = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(x0 - nx * halfPx, y0 - ny * halfPx);
+      ctx.lineTo(x0 + nx * halfPx, y0 + ny * halfPx);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
+    return off;
+  }, [proj, spline, isClosed, branches, pitSpline, dpr]);
+
   useEffect(() => {
     let rafId = 0;
+    const targetW = Math.round(WIDTH * dpr);
+    const targetH = Math.round(HEIGHT * dpr);
 
     const draw = () => {
       const canvas = canvasRef.current;
       if (canvas) {
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
         const ctx = canvas.getContext('2d');
         if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
-          // Draw pit / branch roads first
-          const drawPath = (pts: SplineNode[], closed: boolean, stroke: string, lineWidth: number) => {
-            if (!pts || pts.length < 2) return;
-            ctx.beginPath();
-            const [x0, y0] = proj.toPx(pts[0].x, pts[0].y);
-            ctx.moveTo(x0, y0);
-            for (let i = 1; i < pts.length; i++) {
-              const [px, py] = proj.toPx(pts[i].x, pts[i].y);
-              ctx.lineTo(px, py);
-            }
-            if (closed) ctx.closePath();
-            ctx.strokeStyle = stroke;
-            ctx.lineWidth = lineWidth;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.stroke();
-          };
-
-          if (branches) {
-            for (const b of branches) {
-              drawPath(b.points, false, 'rgba(250, 204, 21, 0.5)', 3);
-            }
-          }
-          if (pitSpline && pitSpline.length >= 2) {
-            drawPath(pitSpline, false, 'rgba(250, 204, 21, 0.55)', 3);
-          }
-
-          // Main track outer border + asphalt core
-          drawPath(spline, isClosed, 'rgba(148, 163, 184, 0.45)', 7.5);
-          drawPath(spline, isClosed, '#334155', 4.5);
-
-          // Start / finish line marker at spline[0]
-          if (spline.length >= 2) {
-            const p0 = spline[0];
-            const p1 = spline[1];
-            const dx = p1.x - p0.x;
-            const dz = p1.y - p0.y;
-            const len = Math.hypot(dx, dz) || 1;
-            const nx = -dz / len;
-            const nz = dx / len;
-            const [sx0, sy0] = proj.toPx(p0.x - nx * 12, p0.y - nz * 12);
-            const [sx1, sy1] = proj.toPx(p0.x + nx * 12, p0.y + nz * 12);
-            ctx.beginPath();
-            ctx.moveTo(sx0, sy0);
-            ctx.lineTo(sx1, sy1);
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 3;
-            ctx.stroke();
+          if (staticTrackCanvas) {
+            ctx.drawImage(staticTrackCanvas, 0, 0, WIDTH, HEIGHT);
           }
 
           // Draw AI & remote drivers first, then local player on top
@@ -146,6 +179,7 @@ export const RaceMinimap: React.FC<RaceMinimapProps> = React.memo(({
           const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
 
           for (const d of sortedDots) {
+            if (!Number.isFinite(d.x) || !Number.isFinite(d.z)) continue;
             const [px, py] = proj.toPx(d.x, d.z);
             if (d.isMe) {
               ctx.beginPath();
@@ -178,7 +212,7 @@ export const RaceMinimap: React.FC<RaceMinimapProps> = React.memo(({
 
     rafId = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(rafId);
-  }, [proj, spline, isClosed, branches, pitSpline, dotsRef]);
+  }, [proj, staticTrackCanvas, dotsRef, dpr]);
 
   return (
     <div style={{
@@ -207,7 +241,7 @@ export const RaceMinimap: React.FC<RaceMinimapProps> = React.memo(({
         </span>
         <span style={{ fontSize: 9, fontWeight: 800, color: '#38bdf8' }}>AO VIVO</span>
       </div>
-      <canvas ref={canvasRef} width={WIDTH} height={HEIGHT} style={{ display: 'block' }} />
+      <canvas ref={canvasRef} width={Math.round(WIDTH * dpr)} height={Math.round(HEIGHT * dpr)} style={{ display: 'block', width: WIDTH, height: HEIGHT }} />
     </div>
   );
 });

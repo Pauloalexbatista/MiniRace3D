@@ -229,6 +229,285 @@ function makeBeamGeo(rStart: number, rEnd: number, length: number): THREE.Cylind
   return geo;
 }
 
+interface SharedLightGeos {
+  flarePlaneGeo: THREE.PlaneGeometry;
+  mainBeamGeo: THREE.CylinderGeometry;
+  rallyCornerBeamGeo: THREE.CylinderGeometry;
+  rallyRoofBeamGeo: THREE.CylinderGeometry;
+}
+let cachedSharedLightGeos: SharedLightGeos | null = null;
+function getSharedLightGeos(): SharedLightGeos {
+  if (!cachedSharedLightGeos) {
+    cachedSharedLightGeos = {
+      flarePlaneGeo: new THREE.PlaneGeometry(1, 1),
+      mainBeamGeo: makeBeamGeo(0.14, 1.85, 18),
+      rallyCornerBeamGeo: makeBeamGeo(0.10, 1.55, 13),
+      rallyRoofBeamGeo: makeBeamGeo(0.18, 2.55, 23),
+    };
+  }
+  return cachedSharedLightGeos;
+}
+
+function makeExtrudedCarGeo(
+  pts: [number, number][],
+  width: number,
+  bevelT = 0.07,
+  bevelS = 0.05
+): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: width,
+    bevelEnabled: true,
+    bevelThickness: bevelT,
+    bevelSize: bevelS,
+    bevelSegments: 3,
+  });
+  g.rotateY(-Math.PI / 2);
+  g.translate(width / 2, 0, 0);
+  g.computeVertexNormals();
+  return g;
+}
+
+type SculptedGroupKey = 'gt' | 'rally' | 'drift' | 'open';
+interface SculptedGeoBundle {
+  gtLower: THREE.ExtrudeGeometry;
+  gtCabin: THREE.ExtrudeGeometry;
+  gtGlass: THREE.ExtrudeGeometry;
+  gtStripe: THREE.ExtrudeGeometry;
+  rallyLower: THREE.ExtrudeGeometry;
+  rallyCabin: THREE.ExtrudeGeometry;
+  rallyGlass: THREE.ExtrudeGeometry;
+  rallyStripe: THREE.ExtrudeGeometry;
+  driftLower: THREE.ExtrudeGeometry;
+  driftCabin: THREE.ExtrudeGeometry;
+  driftGlass: THREE.ExtrudeGeometry;
+  driftStripe: THREE.ExtrudeGeometry;
+  f1Nose: THREE.ExtrudeGeometry;
+  f1Body: THREE.ExtrudeGeometry;
+  f1Sidepod: THREE.ExtrudeGeometry;
+}
+const sculptedGeoCache = new Map<SculptedGroupKey, SculptedGeoBundle>();
+
+function getSharedSculptedGeos(carClass: CarClass): SculptedGeoBundle {
+  const key: SculptedGroupKey =
+    carClass === 'f1' || carClass === 'fe' ? 'open' : carClass;
+  const cached = sculptedGeoCache.get(key);
+  if (cached) return cached;
+
+  const bundle = {} as SculptedGeoBundle;
+  if (key === 'gt') {
+    bundle.gtLower = makeExtrudedCarGeo(
+      [
+        [-2.22, 0.14],
+        [2.24, 0.12],
+        [2.34, 0.26],
+        [2.22, 0.50],
+        [1.55, 0.66],
+        [0.82, 0.72],
+        [-1.55, 0.76],
+        [-2.18, 0.70],
+        [-2.26, 0.38],
+      ],
+      1.86,
+      0.09,
+      0.06
+    );
+    bundle.gtCabin = makeExtrudedCarGeo(
+      [
+        [-1.58, 0.68],
+        [0.88, 0.66],
+        [0.22, 1.15],
+        [-0.68, 1.14],
+      ],
+      1.34,
+      0.08,
+      0.06
+    );
+    bundle.gtGlass = makeExtrudedCarGeo(
+      [
+        [-1.48, 0.71],
+        [0.82, 0.68],
+        [0.20, 1.13],
+        [-0.65, 1.12],
+      ],
+      1.38,
+      0.03,
+      0.02
+    );
+    bundle.gtStripe = makeExtrudedCarGeo(
+      [
+        [-2.22, 0.14],
+        [2.24, 0.12],
+        [2.34, 0.26],
+        [2.22, 0.50],
+        [1.55, 0.66],
+        [0.82, 0.72],
+        [-1.55, 0.76],
+        [-2.18, 0.70],
+        [-2.26, 0.38],
+      ],
+      0.13,
+      0.105,
+      0.01
+    );
+  } else if (key === 'rally') {
+    bundle.rallyLower = makeExtrudedCarGeo(
+      [
+        [-2.02, 0.18],
+        [2.18, 0.16],
+        [2.26, 0.34],
+        [2.16, 0.62],
+        [1.45, 0.74],
+        [0.85, 0.78],
+        [-1.88, 0.80],
+        [-2.08, 0.44],
+      ],
+      1.84,
+      0.08,
+      0.06
+    );
+    bundle.rallyCabin = makeExtrudedCarGeo(
+      [
+        [-1.82, 0.74],
+        [0.86, 0.72],
+        [0.28, 1.24],
+        [-1.38, 1.22],
+      ],
+      1.38,
+      0.07,
+      0.05
+    );
+    bundle.rallyGlass = makeExtrudedCarGeo(
+      [
+        [-1.75, 0.76],
+        [0.80, 0.74],
+        [0.25, 1.21],
+        [-1.32, 1.19],
+      ],
+      1.42,
+      0.03,
+      0.02
+    );
+    bundle.rallyStripe = makeExtrudedCarGeo(
+      [
+        [-2.02, 0.18],
+        [2.18, 0.16],
+        [2.26, 0.34],
+        [2.16, 0.62],
+        [1.45, 0.74],
+        [0.85, 0.78],
+        [-1.88, 0.80],
+        [-2.08, 0.44],
+      ],
+      0.14,
+      0.095,
+      0.01
+    );
+  } else if (key === 'drift') {
+    bundle.driftLower = makeExtrudedCarGeo(
+      [
+        [-2.25, 0.13],
+        [2.26, 0.12],
+        [2.35, 0.25],
+        [2.24, 0.48],
+        [1.62, 0.62],
+        [0.78, 0.68],
+        [-1.48, 0.72],
+        [-2.18, 0.78],
+        [-2.28, 0.36],
+      ],
+      1.88,
+      0.08,
+      0.06
+    );
+    bundle.driftCabin = makeExtrudedCarGeo(
+      [
+        [-1.45, 0.64],
+        [0.80, 0.64],
+        [0.14, 1.12],
+        [-0.72, 1.10],
+      ],
+      1.32,
+      0.07,
+      0.05
+    );
+    bundle.driftGlass = makeExtrudedCarGeo(
+      [
+        [-1.36, 0.67],
+        [0.74, 0.66],
+        [0.12, 1.10],
+        [-0.68, 1.08],
+      ],
+      1.36,
+      0.03,
+      0.02
+    );
+    bundle.driftStripe = makeExtrudedCarGeo(
+      [
+        [-2.25, 0.13],
+        [2.26, 0.12],
+        [2.35, 0.25],
+        [2.24, 0.48],
+        [1.62, 0.62],
+        [0.78, 0.68],
+        [-1.48, 0.72],
+        [-2.18, 0.78],
+        [-2.28, 0.36],
+      ],
+      0.12,
+      0.095,
+      0.01
+    );
+  } else {
+    bundle.f1Nose = makeExtrudedCarGeo(
+      [
+        [0.35, 0.04],
+        [2.58, -0.10],
+        [2.62, -0.01],
+        [1.65, 0.22],
+        [0.35, 0.36],
+      ],
+      0.46,
+      0.05,
+      0.04
+    );
+    bundle.f1Body = makeExtrudedCarGeo(
+      [
+        [-1.88, -0.06],
+        [1.35, -0.04],
+        [1.35, 0.28],
+        [0.42, 0.34],
+        [-0.45, 0.54],
+        [-1.20, 0.40],
+        [-1.92, 0.24],
+        [-1.88, 0.02],
+      ],
+      0.72,
+      0.06,
+      0.05
+    );
+    bundle.f1Sidepod = makeExtrudedCarGeo(
+      [
+        [-1.45, -0.06],
+        [0.92, -0.02],
+        [0.96, 0.24],
+        [0.25, 0.26],
+        [-0.75, 0.12],
+        [-1.45, 0.04],
+      ],
+      0.46,
+      0.06,
+      0.04
+    );
+  }
+
+  sculptedGeoCache.set(key, bundle);
+  return bundle;
+}
+
 const FLARE_VERTEX_SHADER = `
   varying vec2 vUv;
   void main() {
@@ -403,10 +682,8 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
       toneMapped: false,
     });
 
-    const flarePlaneGeo = new THREE.PlaneGeometry(1, 1);
-    const mainBeamGeo = makeBeamGeo(0.14, 1.85, 18);
-    const rallyCornerBeamGeo = makeBeamGeo(0.10, 1.55, 13);
-    const rallyRoofBeamGeo = makeBeamGeo(0.18, 2.55, 23);
+    const { flarePlaneGeo, mainBeamGeo, rallyCornerBeamGeo, rallyRoofBeamGeo } =
+      getSharedLightGeos();
 
     const makeFlareMat = (hex: string) =>
       new THREE.ShaderMaterial({
@@ -521,25 +798,30 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
     };
   }, []);
 
+  const disposeLightTimerRef = useRef<number | null>(null);
   useEffect(() => {
+    if (disposeLightTimerRef.current !== null) {
+      window.clearTimeout(disposeLightTimerRef.current);
+      disposeLightTimerRef.current = null;
+    }
     return () => {
-      lightAssets.headlightMat.dispose();
-      lightAssets.rallyAuxMat.dispose();
-      lightAssets.tailRunningMat.dispose();
-      lightAssets.brakeOnlyMat.dispose();
-      lightAssets.flarePlaneGeo.dispose();
-      lightAssets.mainBeamGeo.dispose();
-      lightAssets.rallyCornerBeamGeo.dispose();
-      lightAssets.rallyRoofBeamGeo.dispose();
-      lightAssets.headlightFlareMat.dispose();
-      lightAssets.rallyAuxFlareMat.dispose();
-      lightAssets.brakeFlareMat.dispose();
-      lightAssets.mainBeamMat.dispose();
-      lightAssets.rallyCornerBeamMat.dispose();
-      lightAssets.rallyRoofBeamMat.dispose();
-      lightAssets.rotorMat.dispose();
-      lightAssets.exhaustFlameMat.dispose();
-      lightAssets.feHaloLedMat.dispose();
+      // Defer disposal by a macrotask so React StrictMode's immediate remount cancels it
+      disposeLightTimerRef.current = window.setTimeout(() => {
+        disposeLightTimerRef.current = null;
+        lightAssets.headlightMat.dispose();
+        lightAssets.rallyAuxMat.dispose();
+        lightAssets.tailRunningMat.dispose();
+        lightAssets.brakeOnlyMat.dispose();
+        lightAssets.headlightFlareMat.dispose();
+        lightAssets.rallyAuxFlareMat.dispose();
+        lightAssets.brakeFlareMat.dispose();
+        lightAssets.mainBeamMat.dispose();
+        lightAssets.rallyCornerBeamMat.dispose();
+        lightAssets.rallyRoofBeamMat.dispose();
+        lightAssets.rotorMat.dispose();
+        lightAssets.exhaustFlameMat.dispose();
+        lightAssets.feHaloLedMat.dispose();
+      }, 0);
     };
   }, [lightAssets]);
 
@@ -662,249 +944,8 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
     }
   });
 
-  // Sculpted multi-layer 3D geometries for lower body (wide hips) + tapered greenhouse cabin (tumblehome)
-  const sculptedGeos = useMemo(() => {
-    const makeExtruded = (pts: [number, number][], width: number, bevelT = 0.07, bevelS = 0.05) => {
-      const s = new THREE.Shape();
-      s.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]);
-      s.closePath();
-      const g = new THREE.ExtrudeGeometry(s, {
-        depth: width,
-        bevelEnabled: true,
-        bevelThickness: bevelT,
-        bevelSize: bevelS,
-        bevelSegments: 3,
-      });
-      g.rotateY(-Math.PI / 2);
-      g.translate(width / 2, 0, 0);
-      g.computeVertexNormals();
-      return g;
-    };
-
-    // 1. GT Supercar: Sleek low nose, muscular beltline, narrow teardrop cabin
-    const gtLower = makeExtruded(
-      [
-        [-2.22, 0.14],
-        [2.24, 0.12],
-        [2.34, 0.26],
-        [2.22, 0.50],
-        [1.55, 0.66],
-        [0.82, 0.72],
-        [-1.55, 0.76],
-        [-2.18, 0.70],
-        [-2.26, 0.38],
-      ],
-      1.86,
-      0.09,
-      0.06
-    );
-    const gtCabin = makeExtruded(
-      [
-        [-1.58, 0.68],
-        [0.88, 0.66],
-        [0.22, 1.15],
-        [-0.68, 1.14],
-      ],
-      1.34,
-      0.08,
-      0.06
-    );
-    const gtGlass = makeExtruded(
-      [
-        [-1.48, 0.71],
-        [0.82, 0.68],
-        [0.20, 1.13],
-        [-0.65, 1.12],
-      ],
-      1.38,
-      0.03,
-      0.02
-    );
-
-    // 2. Rally WRC Hatchback: Muscular high waist, steep hot-hatch rear tailgate
-    const rallyLower = makeExtruded(
-      [
-        [-2.02, 0.18],
-        [2.18, 0.16],
-        [2.26, 0.34],
-        [2.16, 0.62],
-        [1.45, 0.74],
-        [0.85, 0.78],
-        [-1.88, 0.80],
-        [-2.08, 0.44],
-      ],
-      1.84,
-      0.08,
-      0.06
-    );
-    const rallyCabin = makeExtruded(
-      [
-        [-1.82, 0.74],
-        [0.86, 0.72],
-        [0.28, 1.24],
-        [-1.38, 1.22],
-      ],
-      1.38,
-      0.07,
-      0.05
-    );
-    const rallyGlass = makeExtruded(
-      [
-        [-1.75, 0.76],
-        [0.80, 0.74],
-        [0.25, 1.21],
-        [-1.32, 1.19],
-      ],
-      1.42,
-      0.03,
-      0.02
-    );
-
-    // 3. Drift Pro JDM Coupe: Long low hood, sharp coupe roofline, kicked-up ducktail rear deck
-    const driftLower = makeExtruded(
-      [
-        [-2.25, 0.13],
-        [2.26, 0.12],
-        [2.35, 0.25],
-        [2.24, 0.48],
-        [1.62, 0.62],
-        [0.78, 0.68],
-        [-1.48, 0.72],
-        [-2.18, 0.78], // ducktail kick
-        [-2.28, 0.36],
-      ],
-      1.88,
-      0.08,
-      0.06
-    );
-    const driftCabin = makeExtruded(
-      [
-        [-1.45, 0.64],
-        [0.80, 0.64],
-        [0.14, 1.12],
-        [-0.72, 1.10],
-      ],
-      1.32,
-      0.07,
-      0.05
-    );
-    const driftGlass = makeExtruded(
-      [
-        [-1.36, 0.67],
-        [0.74, 0.66],
-        [0.12, 1.10],
-        [-0.68, 1.08],
-      ],
-      1.36,
-      0.03,
-      0.02
-    );
-
-    // 4. F1 Nose, Sculpted Monocoque & Contoured Downwash Sidepods
-    const f1Nose = makeExtruded(
-      [
-        [0.35, 0.04],
-        [2.58, -0.10],
-        [2.62, -0.01],
-        [1.65, 0.22],
-        [0.35, 0.36],
-      ],
-      0.46,
-      0.05,
-      0.04
-    );
-    const f1Body = makeExtruded(
-      [
-        [-1.88, -0.06],
-        [1.35, -0.04],
-        [1.35, 0.28],
-        [0.42, 0.34],
-        [-0.45, 0.54],
-        [-1.20, 0.40],
-        [-1.92, 0.24],
-        [-1.88, 0.02],
-      ],
-      0.72,
-      0.06,
-      0.05
-    );
-    const f1Sidepod = makeExtruded(
-      [
-        [-1.45, -0.06],
-        [0.92, -0.02],
-        [0.96, 0.24],
-        [0.25, 0.26],
-        [-0.75, 0.12],
-        [-1.45, 0.04],
-      ],
-      0.46,
-      0.06,
-      0.04
-    );
-
-    // 5. Contour-hugging Racing Stripes (sit 1.4cm proud of beveled hood, roof & rear deck!)
-    const gtStripe = makeExtruded(
-      [
-        [-2.22, 0.14],
-        [2.24, 0.12],
-        [2.34, 0.26],
-        [2.22, 0.50],
-        [1.55, 0.66],
-        [0.82, 0.72],
-        [-1.55, 0.76],
-        [-2.18, 0.70],
-        [-2.26, 0.38],
-      ],
-      0.13,
-      0.105,
-      0.01
-    );
-    const rallyStripe = makeExtruded(
-      [
-        [-2.02, 0.18],
-        [2.18, 0.16],
-        [2.26, 0.34],
-        [2.16, 0.62],
-        [1.45, 0.74],
-        [0.85, 0.78],
-        [-1.88, 0.80],
-        [-2.08, 0.44],
-      ],
-      0.14,
-      0.095,
-      0.01
-    );
-    const driftStripe = makeExtruded(
-      [
-        [-2.25, 0.13],
-        [2.26, 0.12],
-        [2.35, 0.25],
-        [2.24, 0.48],
-        [1.62, 0.62],
-        [0.78, 0.68],
-        [-1.48, 0.72],
-        [-2.18, 0.78],
-        [-2.28, 0.36],
-      ],
-      0.12,
-      0.095,
-      0.01
-    );
-
-    return {
-      gtLower, gtCabin, gtGlass, gtStripe,
-      rallyLower, rallyCabin, rallyGlass, rallyStripe,
-      driftLower, driftCabin, driftGlass, driftStripe,
-      f1Nose, f1Body, f1Sidepod,
-    };
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      Object.values(sculptedGeos).forEach((g) => g.dispose());
-    };
-  }, [sculptedGeos]);
+  // Shared module-level sculpted 3D geometries cached per car class (never disposed per instance)
+  const sculptedGeos = useMemo(() => getSharedSculptedGeos(carClass), [carClass]);
 
   const carbonTex = useMemo(() => getCarbonWeaveTexture(), []);
   const shadowTex = useMemo(() => getContactShadowTexture(), []);

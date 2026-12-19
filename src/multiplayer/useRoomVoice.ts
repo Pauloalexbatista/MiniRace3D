@@ -28,6 +28,7 @@ interface PeerEntry {
   pc: RTCPeerConnection;
   audioSender: RTCRtpSender | null;
   iceRestarted: boolean;
+  iceRestartPending: boolean;
   makingOffer: boolean;
   remoteStream: MediaStream | null;
 }
@@ -112,6 +113,10 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
   const pttGamepadActiveRef = useRef(false);
   const voiceVolumeRef = useRef(voiceVolume);
   voiceVolumeRef.current = voiceVolume;
+  const mountedRef = useRef(true);
+  const joiningRef = useRef(false);
+  const joinSessionRef = useRef(0);
+  const prevRoomCodeRef = useRef<string | null>(roomCode);
 
   const isAnyPttHeld = useCallback(
     () => pttKeyActiveRef.current || pttGamepadActiveRef.current,
@@ -186,6 +191,7 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
         try {
           entry.pc.onicecandidate = null;
           entry.pc.ontrack = null;
+          entry.pc.onnegotiationneeded = null;
           entry.pc.oniceconnectionstatechange = null;
           entry.pc.onconnectionstatechange = null;
           entry.pc.close();
@@ -220,6 +226,12 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
   );
 
   const cleanupAllVoice = useCallback(() => {
+    joinSessionRef.current += 1;
+    joiningRef.current = false;
+    joinedRef.current = false;
+    listenOnlyRef.current = false;
+    isMutedRef.current = false;
+
     for (const peerId of Array.from(peersRef.current.keys())) {
       closePeer(peerId);
     }
@@ -244,14 +256,17 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
       vadCtxRef.current = null;
     }
 
-    setJoined(false);
-    setJoining(false);
-    setListenOnly(false);
     pttKeyActiveRef.current = false;
     pttGamepadActiveRef.current = false;
-    setPttKeyActive(false);
-    setSpeakingPeers({});
-    setPeerStates({});
+    if (mountedRef.current) {
+      setJoined(false);
+      setJoining(false);
+      setListenOnly(false);
+      setIsMuted(false);
+      setPttKeyActive(false);
+      setSpeakingPeers({});
+      setPeerStates({});
+    }
   }, [closePeer, detachVadStream]);
 
   const ensurePeerConnection = useCallback(
@@ -265,6 +280,7 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
         pc,
         audioSender: null,
         iceRestarted: false,
+        iceRestartPending: false,
         makingOffer: false,
         remoteStream: null,
       };
@@ -310,10 +326,14 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
         const ice = pc.iceConnectionState;
         const conn = pc.connectionState;
         if (conn === 'connected' || ice === 'connected' || ice === 'completed') {
+          entry.iceRestarted = false;
+          entry.iceRestartPending = false;
           setPeerStates((prev) => ({ ...prev, [peerId]: 'connected' }));
         } else if (ice === 'failed' || conn === 'failed') {
           if (!entry.iceRestarted) {
             entry.iceRestarted = true;
+            entry.iceRestartPending = true;
+            setPeerStates((prev) => ({ ...prev, [peerId]: 'connecting' }));
             try {
               pc.restartIce();
             } catch {}
@@ -325,15 +345,38 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
         }
       };
 
+      pc.onnegotiationneeded = () => {
+        if (!entry.iceRestartPending || entry.makingOffer) return;
+        entry.iceRestartPending = false;
+        entry.makingOffer = true;
+        pc.createOffer({ offerToReceiveAudio: true, iceRestart: true })
+          .then((offer) => {
+            if (pc.signalingState !== 'stable') return;
+            return pc.setLocalDescription(offer);
+          })
+          .then(() => {
+            if (pc.localDescription && pc.signalingState === 'have-local-offer') {
+              sendVoiceSignal(peerId, 'offer', pc.localDescription.toJSON());
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            entry.makingOffer = false;
+          });
+      };
+
       pc.oniceconnectionstatechange = updateConnStatus;
       pc.onconnectionstatechange = updateConnStatus;
 
       if (initiateOffer) {
         entry.makingOffer = true;
         pc.createOffer({ offerToReceiveAudio: true })
-          .then((offer) => pc.setLocalDescription(offer))
+          .then((offer) => {
+            if (pc.signalingState !== 'stable') return;
+            return pc.setLocalDescription(offer);
+          })
           .then(() => {
-            if (pc.localDescription) {
+            if (pc.localDescription && pc.signalingState === 'have-local-offer') {
               sendVoiceSignal(peerId, 'offer', pc.localDescription.toJSON());
             }
           })
@@ -383,7 +426,7 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
             if (offerCollision && !polite) {
               return;
             }
-            if (offerCollision && polite) {
+            if (offerCollision && polite && pc.signalingState !== 'stable') {
               await pc.setLocalDescription({ type: 'rollback' });
             }
             await pc.setRemoteDescription(new RTCSessionDescription(desc));
@@ -519,22 +562,28 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
     return () => window.clearInterval(timer);
   }, [joined, isLocalMicEnabled]);
 
-  // Tear down voice when leaving room
+  // Tear down voice when leaving room or switching directly from Room A to Room B
   useEffect(() => {
-    if (!roomCode) {
+    if ((prevRoomCodeRef.current && prevRoomCodeRef.current !== roomCode) || !roomCode) {
       cleanupAllVoice();
     }
+    prevRoomCodeRef.current = roomCode;
   }, [roomCode, cleanupAllVoice]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       cleanupAllVoice();
     };
   }, [cleanupAllVoice]);
 
   const joinVoice = useCallback(
     async (opts?: { listenOnly?: boolean }) => {
-      if (!roomCodeRef.current || !selfIdRef.current || joining) return;
+      if (!roomCodeRef.current || !selfIdRef.current || joiningRef.current || joinedRef.current) return;
+      const targetRoom = roomCodeRef.current;
+      const sessionId = ++joinSessionRef.current;
+      joiningRef.current = true;
       setVoiceError(null);
       setJoining(true);
 
@@ -562,26 +611,41 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
           } catch (err) {
             const name = err instanceof Error ? err.name : '';
             if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-              setVoiceError('Sem microfone detetado — entraste em modo Só Ouvir (auscultadores).');
+              if (mountedRef.current) {
+                setVoiceError('Sem microfone detetado — entraste em modo Só Ouvir (auscultadores).');
+              }
               wantListenOnly = true;
             } else if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-              setVoiceError('Permissão de microfone recusada. Podes usar "Só Ouvir" ou autorizar no cadeado do browser.');
-              setJoining(false);
+              joiningRef.current = false;
+              if (mountedRef.current) {
+                setVoiceError('Permissão de microfone recusada. Podes usar "Só Ouvir" ou autorizar no cadeado do browser.');
+                setJoining(false);
+              }
               return;
             } else {
-              setVoiceError('Não foi possível abrir o microfone — a entrar em modo Só Ouvir.');
+              if (mountedRef.current) {
+                setVoiceError('Não foi possível abrir o microfone — a entrar em modo Só Ouvir.');
+              }
               wantListenOnly = true;
             }
           }
         }
       }
 
-      // Guard if room left while awaiting getUserMedia
-      if (!roomCodeRef.current || !selfIdRef.current) {
+      // Guard if unmounted, canceled, or room left/changed while awaiting getUserMedia
+      if (
+        !mountedRef.current ||
+        joinSessionRef.current !== sessionId ||
+        roomCodeRef.current !== targetRoom ||
+        !selfIdRef.current
+      ) {
         if (stream) {
           stream.getTracks().forEach((t) => t.stop());
         }
-        setJoining(false);
+        joiningRef.current = false;
+        if (mountedRef.current) {
+          setJoining(false);
+        }
         return;
       }
 
@@ -590,17 +654,19 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
       }
       localStreamRef.current = stream;
 
-      const initialMuted = wantListenOnly ? true : pushToTalkRef.current;
+      const userMuted = wantListenOnly;
+      const wireMuted = wantListenOnly ? true : pushToTalkRef.current;
       joinedRef.current = true;
       listenOnlyRef.current = wantListenOnly;
-      isMutedRef.current = initialMuted;
+      isMutedRef.current = userMuted;
       pttKeyActiveRef.current = false;
       pttGamepadActiveRef.current = false;
 
       setListenOnly(wantListenOnly);
-      setIsMuted(wantListenOnly ? true : false);
+      setIsMuted(userMuted);
       setPttKeyActive(false);
       setJoined(true);
+      joiningRef.current = false;
       setJoining(false);
 
       if (stream) {
@@ -609,7 +675,7 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
         syncLocalTrackEnabled();
       }
 
-      sendVoiceJoin(initialMuted);
+      sendVoiceJoin(wireMuted);
 
       const myId = selfIdRef.current;
       for (const p of playersRef.current) {
@@ -618,7 +684,7 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
         }
       }
     },
-    [joining, attachVadStream, syncLocalTrackEnabled, sendVoiceJoin, ensurePeerConnection]
+    [attachVadStream, syncLocalTrackEnabled, sendVoiceJoin, ensurePeerConnection]
   );
 
   const leaveVoice = useCallback(() => {
@@ -691,7 +757,7 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyV' || isEditable(e.target)) return;
+      if (e.code !== 'KeyV' || e.ctrlKey || e.metaKey || e.altKey || isEditable(e.target)) return;
       if (listenOnlyRef.current) return;
       if (pushToTalkRef.current) {
         if (!pttKeyActiveRef.current) {
@@ -772,6 +838,9 @@ export function useRoomVoice({ raceClient, roomCode, selfId, players }: UseRoomV
         const stillHeld = isAnyPttHeld();
         setPttKeyActive(stillHeld);
         syncLocalTrackEnabled();
+        if (joinedRef.current && !listenOnlyRef.current) {
+          sendVoiceMute(isMutedRef.current || !stillHeld);
+        }
       }
     };
   }, [joined, listenOnly, syncLocalTrackEnabled, sendVoiceMute, toggleMute, isAnyPttHeld]);

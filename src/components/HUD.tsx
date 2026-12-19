@@ -1,4 +1,4 @@
-﻿import React, { useSyncExternalStore } from 'react';
+﻿import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { SurfaceType, SpeedPreset } from '../physics';
 import { subscribeTelemetry, getTelemetry, requestStartCountdown } from '../telemetryStore';
 import {
@@ -96,7 +96,22 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
     props.speedKmh != null
       ? Math.max(0, Math.min(1, speedKmh / 300))
       : Math.max(0, Math.min(1, store.rpmNorm));
-  const roundedSpeed = Math.round(speedKmh);
+  const isAtRedline = rpmNorm > 0.93;
+  const [redlineFlashOn, setRedlineFlashOn] = useState(false);
+
+  useEffect(() => {
+    if (!isAtRedline) {
+      setRedlineFlashOn(false);
+      return;
+    }
+    setRedlineFlashOn(true);
+    const timer = window.setInterval(() => {
+      setRedlineFlashOn((prev) => !prev);
+    }, 75);
+    return () => window.clearInterval(timer);
+  }, [isAtRedline]);
+
+  const roundedSpeed = Math.round(Number.isFinite(speedKmh) ? speedKmh : 0);
 
   const getHealthColor = (pct: number) => {
     if (pct >= 70) return '#10b981';
@@ -104,9 +119,16 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
     return '#ef4444';
   };
 
-  const enginePct = Math.round(engineHealth);
-  const tirePct = Math.round(tireHealth);
-  const batteryPct = Math.round(store.batteryPct);
+  const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(Number.isFinite(v) ? v : 0)));
+  const enginePct = clampPct(engineHealth);
+  const tirePct = clampPct(tireHealth);
+  const batteryPct = clampPct(store.batteryPct);
+  const brakePct = clampPct((Number.isFinite(brake) ? brake : 0) * 100);
+  const throttlePct = clampPct((Number.isFinite(throttle) ? throttle : 0) * 100);
+  const pitProgressPct = clampPct((Number.isFinite(pitStopProgress) ? pitStopProgress : 0) * 100);
+  const safeLapNumber = totalLaps
+    ? Math.max(1, Math.min(totalLaps, Math.floor(lapNumber || 1)))
+    : Math.max(1, Math.floor(lapNumber || 1));
   const engineColor = getHealthColor(enginePct);
   const tireColor = getHealthColor(tirePct);
   const batteryColor =
@@ -146,7 +168,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
   const surfaceInfo = getSurfaceInfo();
 
   const formatLap = (ms: number | null | undefined) => {
-    if (ms == null || ms <= 0) return '--:--.--';
+    if (ms == null || !Number.isFinite(ms) || ms <= 0) return '--:--.--';
     const totalSec = ms / 1000;
     const mins = Math.floor(totalSec / 60);
     const secs = Math.floor(totalSec % 60);
@@ -154,10 +176,30 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
   };
 
+  const showStartLights =
+    showLapTimer && (raceStartPhase === 'ready' || raceStartPhase === 'lights' || raceStartPhase === 'green');
+  const showFinishBanner = showLapTimer && Boolean(finishBanner);
+  const showPitBanner = pitStopStatus !== 'none' && !showFinishBanner && !showStartLights;
+  const showRecoveryBanner =
+    showLapTimer &&
+    !showFinishBanner &&
+    !showStartLights &&
+    !showPitBanner &&
+    raceStartPhase === 'racing' &&
+    Boolean(recoveryNotice || isFlipped);
+  const showElectricBanner =
+    store.isElectric &&
+    !showFinishBanner &&
+    !showStartLights &&
+    !showPitBanner &&
+    !showRecoveryBanner &&
+    (raceStartPhase === 'racing' || !showLapTimer) &&
+    (store.attackModeRemainingSec > 0 || store.isCharging);
+
   return (
     <>
       {/* TOP CENTER: F1 START LIGHTS GANTRY OVERLAY (ready -> 3 reds -> green GO!) */}
-      {showLapTimer && (raceStartPhase === 'ready' || raceStartPhase === 'lights' || raceStartPhase === 'green') && (
+      {showStartLights && (
         <div
           onClick={() => {
             if (raceStartPhase === 'ready' && !waitingBannerText) requestStartCountdown();
@@ -241,7 +283,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
       )}
 
       {/* TOP CENTER: CHECKERED FLAG FINISH BANNER */}
-      {showLapTimer && finishBanner && (
+      {showFinishBanner && finishBanner && (
         <div style={{
           position: 'absolute',
           top: 68,
@@ -273,7 +315,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
       )}
 
       {/* TOP CENTER: RECOVERY NOTICE OR FLIPPED HINT */}
-      {showLapTimer && !finishBanner && raceStartPhase === 'racing' && pitStopStatus === 'none' && (recoveryNotice || isFlipped) && (
+      {showRecoveryBanner && (
         <div style={{
           position: 'absolute',
           top: 68,
@@ -300,7 +342,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
       )}
 
       {/* TOP CENTER: PIT STOP REPAIR BANNER (3s COUNTDOWN) */}
-      {pitStopStatus !== 'none' && !finishBanner && (
+      {showPitBanner && (
         <div style={{
           position: 'absolute',
           top: 68,
@@ -373,7 +415,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
             }}>
               <div style={{
                 height: '100%',
-                width: `${Math.round(pitStopProgress * 100)}%`,
+                width: `${pitProgressPct}%`,
                 background: 'linear-gradient(90deg, #f59e0b, #10b981)',
                 transition: 'width 0.06s linear'
               }} />
@@ -383,11 +425,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
       )}
 
       {/* TOP CENTER: FORMULA E ATTACK MODE / CHARGE ZONE PILL */}
-      {store.isElectric &&
-        !finishBanner &&
-        pitStopStatus === 'none' &&
-        (raceStartPhase === 'racing' || !showLapTimer) &&
-        (store.attackModeRemainingSec > 0 || store.isCharging) && (
+      {showElectricBanner && (
           <div
             style={{
               position: 'absolute',
@@ -441,7 +479,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
         <div>
           <div style={{ fontSize: 9, fontWeight: 800, color: '#94a3b8', letterSpacing: '0.08em' }}>VOLTA</div>
           <div style={{ fontSize: 18, fontWeight: 900, color: '#38bdf8', fontVariantNumeric: 'tabular-nums' }}>
-            #{lapNumber}{totalLaps ? ` / ${totalLaps}` : ''}
+            #{safeLapNumber}{totalLaps ? ` / ${totalLaps}` : ''}
           </div>
         </div>
         <div style={{ width: 1, height: 28, background: 'rgba(255,255,255,0.12)' }} />
@@ -486,7 +524,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
           fontFamily: 'system-ui, -apple-system, sans-serif',
           boxShadow: '0 10px 28px rgba(0,0,0,0.45)',
           zIndex: 42,
-          pointerEvents: 'none',
+          pointerEvents: 'auto',
           userSelect: 'none',
         }}>
           <div style={{
@@ -567,7 +605,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
                     </span>
                   )}
                   <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 700 }}>
-                    V{entry.lapNumber}/{entry.totalLaps}
+                    V{Math.max(1, Math.min(entry.totalLaps, entry.lapNumber))}/{entry.totalLaps}
                   </span>
                   <span style={{
                     fontSize: 10,
@@ -627,10 +665,9 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
           {Array.from({ length: 12 }, (_, idx) => {
             const thresh = (idx + 1) / 12;
             const lit = rpmNorm >= thresh * 0.94;
-            const redlineBlink = rpmNorm > 0.93 && Math.floor(performance.now() / 75) % 2 === 0;
             const activeColor = idx < 5 ? '#10b981' : idx < 9 ? '#f59e0b' : '#ef4444';
             const glowColor = idx < 5 ? 'rgba(16,185,129,0.55)' : idx < 9 ? 'rgba(245,158,11,0.65)' : 'rgba(239,68,68,0.85)';
-            const showLit = rpmNorm > 0.93 ? redlineBlink : lit;
+            const showLit = isAtRedline ? redlineFlashOn : lit;
             return (
               <div
                 key={`rpm_led_${idx}`}
@@ -809,7 +846,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
             <div style={{ height: 6, background: '#334155', borderRadius: 3, overflow: 'hidden' }}>
               <div style={{
                 height: '100%',
-                width: `${Math.round(brake * 100)}%`,
+                width: `${brakePct}%`,
                 background: '#ef4444',
                 transition: 'width 0.05s'
               }} />
@@ -822,7 +859,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
             <div style={{ height: 6, background: '#334155', borderRadius: 3, overflow: 'hidden' }}>
               <div style={{
                 height: '100%',
-                width: `${Math.round(throttle * 100)}%`,
+                width: `${throttlePct}%`,
                 background: '#10b981',
                 transition: 'width 0.05s'
               }} />

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SplineNode, RoadBranch, buildSplineArcSampler, computeSpline } from './tracks';
 import { bermaWidth, getZone } from './trackCorridor';
-import type { TrackFrame3D } from './trackProfile';
+import { resolveRoadWidth, type TrackThemeConfig } from './trackProfile';
 
 export interface CorridorWallData {
   scaleL: number[];
@@ -106,7 +106,8 @@ export function buildTrackPropsData(
   branches: RoadBranch[] | undefined,
   pitSpline: SplineNode[] | undefined,
   corridor: CorridorWallData,
-  _frames?: TrackFrame3D[]
+  _frames?: unknown[],
+  themeConfig?: TrackThemeConfig
 ): TrackPropsData {
   const empty: TrackPropsData = {
     metalPostsGeo: null,
@@ -123,6 +124,7 @@ export function buildTrackPropsData(
   const arcSampler = buildSplineArcSampler(spline, isClosed);
   const L = arcSampler.totalLen;
   if (L < 60) return empty;
+  const roadWAt = (w?: number) => (themeConfig ? resolveRoadWidth(w, themeConfig) : (w || 18));
 
   // Build cumulative arc lengths matching spline node indices
   const segCountMain = isClosed ? N : N - 1;
@@ -170,8 +172,8 @@ export function buildTrackPropsData(
       const a = pts[i];
       const b = pts[(i + 1) % M];
       const segLen = Math.hypot(b.x - a.x, b.y - a.y);
-      const outA = (a.width || 18) * 0.5 + Math.max(bermaWidth(a, 'L') + getZone(a, 'wallThickness', 'L'), bermaWidth(a, 'R') + getZone(a, 'wallThickness', 'R'));
-      const outB = (b.width || 18) * 0.5 + Math.max(bermaWidth(b, 'L') + getZone(b, 'wallThickness', 'L'), bermaWidth(b, 'R') + getZone(b, 'wallThickness', 'R'));
+      const outA = roadWAt(a.width) * 0.5 + Math.max(bermaWidth(a, 'L') + getZone(a, 'wallThickness', 'L'), bermaWidth(a, 'R') + getZone(a, 'wallThickness', 'R'));
+      const outB = roadWAt(b.width) * 0.5 + Math.max(bermaWidth(b, 'L') + getZone(b, 'wallThickness', 'L'), bermaWidth(b, 'R') + getZone(b, 'wallThickness', 'R'));
       roadSegs.push({
         ax: a.x,
         az: a.y,
@@ -348,14 +350,14 @@ export function buildTrackPropsData(
     if (isNearTunnelOrStart(sPos)) return;
     if (!isClosed && (sPos < 10 || sPos > L - 10)) return;
     const info = getMainInfoAtS(sPos);
-    const scale = sideSign === 1 ? info.scaleL : info.scaleR;
+    const scale = sideSign === 1 ? info.scaleR : info.scaleL;
     if (scale < 0.4) return;
-    const wallDist = sideSign === 1 ? info.wL : info.wR;
+    const wallDist = sideSign === 1 ? info.wR : info.wL;
     const sp = arcSampler.sampleAt(sPos);
     const lat = wallDist + 0.65;
     const bx = sp.x + sp.lx * (sideSign * lat);
     const bz = sp.z + sp.lz * (sideSign * lat);
-    const roadY = sp.y + Math.abs(sp.bankSin) * ((sp.width || 18) * 0.5) - sideSign * lat * sp.bankSin;
+    const roadY = sp.y + Math.abs(sp.bankSin) * (roadWAt(sp.width) * 0.5) - sideSign * lat * sp.bankSin;
     const by = Math.max(sp.y, roadY);
 
     if (!isPropClear(bx, by, bz, info.s, 0.45)) return;
@@ -512,15 +514,17 @@ export function buildTrackPropsData(
       const info = getMainInfoAtS(sg);
       if (info.scaleL < 0.45 || info.scaleR < 0.45) continue;
       const sp = arcSampler.sampleAt(sg);
-      const offL = info.wL + 0.85;
-      const offR = info.wR + 0.85;
-      const pL = new THREE.Vector3(sp.x + sp.lx * offL, sp.y, sp.z + sp.lz * offL);
-      const pR = new THREE.Vector3(sp.x - sp.lx * offR, sp.y, sp.z - sp.lz * offR);
+      const bankLift = Math.abs(sp.bankSin) * (roadWAt(sp.width) * 0.5);
+      const baseY = sp.y + bankLift;
+      const offPlusLx = info.wR + 0.85;
+      const offMinusLx = info.wL + 0.85;
+      const pL = new THREE.Vector3(sp.x + sp.lx * offPlusLx, baseY, sp.z + sp.lz * offPlusLx);
+      const pR = new THREE.Vector3(sp.x - sp.lx * offMinusLx, baseY, sp.z - sp.lz * offMinusLx);
       if (!isPropClear(pL.x, pL.y, pL.z, info.s, 0.5) || !isPropClear(pR.x, pR.y, pR.z, info.s, 0.5)) continue;
 
       const spanW = pL.distanceTo(pR);
       const deckClearH = 11.4; // Well above 5.2m chase camera!
-      const beamY = sp.y + deckClearH + 0.85;
+      const beamY = baseY + deckClearH + 0.85;
       const midX = (pL.x + pR.x) * 0.5;
       const midZ = (pL.z + pR.z) * 0.5;
       const yaw = Math.atan2(sp.tx, sp.tz);
@@ -528,7 +532,7 @@ export function buildTrackPropsData(
 
       // Left & Right support towers
       for (const leg of [pL, pR]) {
-        pVec.set(leg.x, sp.y + (deckClearH + 1.6) * 0.5 - 0.3, leg.z);
+        pVec.set(leg.x, baseY + (deckClearH + 1.6) * 0.5 - 0.3, leg.z);
         sVec.set(0.45, deckClearH + 1.9, 0.55);
         m4.compose(pVec, qRot, sVec);
         appendGeo(unitBox, m4, metalBuf);
@@ -578,14 +582,15 @@ export function buildTrackPropsData(
     const kVal = signedKappa[idxK];
     // Place on outer side of curves, or alternate sides on straights
     const sideSign: 1 | -1 = Math.abs(kVal) > 0.006 ? (kVal >= 0 ? -1 : 1) : (Math.floor(s / MAST_STEP) % 2 === 0 ? 1 : -1);
-    const scale = sideSign === 1 ? info.scaleL : info.scaleR;
+    const scale = sideSign === 1 ? info.scaleR : info.scaleL;
     if (scale < 0.45) continue;
 
-    const wallDist = sideSign === 1 ? info.wL : info.wR;
+    const wallDist = sideSign === 1 ? info.wR : info.wL;
     const lat = wallDist + 0.45;
     const mx = sp.x + sp.lx * (sideSign * lat);
     const mz = sp.z + sp.lz * (sideSign * lat);
-    const my = sp.y;
+    const roadY = sp.y + Math.abs(sp.bankSin) * (roadWAt(sp.width) * 0.5) - sideSign * lat * sp.bankSin;
+    const my = Math.max(sp.y, roadY);
     if (!isPropClear(mx, my, mz, info.s, 0.35)) continue;
 
     const inX = -sp.lx * sideSign;
@@ -622,13 +627,16 @@ export function buildTrackPropsData(
     const info = getMainInfoAtS(s);
     const sp = arcSampler.sampleAt(s);
     for (const sideSign of [1, -1] as const) {
-      const scale = sideSign === 1 ? info.scaleL : info.scaleR;
+      const scale = sideSign === 1 ? info.scaleR : info.scaleL;
       if (scale < 0.45) continue;
-      const wallDist = sideSign === 1 ? info.wL : info.wR;
-      const px = sp.x + sp.lx * (sideSign * (wallDist - 0.15));
-      const pz = sp.z + sp.lz * (sideSign * (wallDist - 0.15));
-      if (!isPropClear(px, sp.y, pz, info.s, 0.2)) continue;
-      makeOrientedMatrix(px, sp.y + 1.45, pz, sp.lx, 0, sp.lz, 0, 1, 0, sp.tx, 0, sp.tz, 0.08, 1.5, 0.08);
+      const wallDist = sideSign === 1 ? info.wR : info.wL;
+      const lat = wallDist - 0.15;
+      const px = sp.x + sp.lx * (sideSign * lat);
+      const pz = sp.z + sp.lz * (sideSign * lat);
+      const roadY = sp.y + Math.abs(sp.bankSin) * (roadWAt(sp.width) * 0.5) - sideSign * lat * sp.bankSin;
+      const py = Math.max(sp.y, roadY);
+      if (!isPropClear(px, py, pz, info.s, 0.2)) continue;
+      makeOrientedMatrix(px, py + 1.45, pz, sp.lx, 0, sp.lz, 0, 1, 0, sp.tx, 0, sp.tz, 0.08, 1.5, 0.08);
       appendGeo(unitBox, basisMat, metalBuf);
     }
   }

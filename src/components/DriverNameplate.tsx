@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import * as THREE from 'three';
 
 const NAMEPLATE_POS: [number, number, number] = [0, 2.85, 0];
@@ -23,15 +23,23 @@ export const DriverNameplateSprite: React.FC<DriverNameplateProps> = React.memo(
   finished = false,
   connected = true,
 }) => {
-  const { canvas, texture } = useMemo(() => {
+  const [texRes, setTexRes] = useState<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture } | null>(null);
+
+  useEffect(() => {
     const c = document.createElement('canvas');
     c.width = 512;
     c.height = 120;
     const tex = new THREE.CanvasTexture(c);
-    return { canvas: c, texture: tex };
+    tex.colorSpace = THREE.SRGBColorSpace;
+    setTexRes({ canvas: c, texture: tex });
+    return () => {
+      tex.dispose();
+    };
   }, []);
 
   useLayoutEffect(() => {
+    if (!texRes) return;
+    const { canvas, texture } = texRes;
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.clearRect(0, 0, 512, 120);
@@ -64,13 +72,14 @@ export const DriverNameplateSprite: React.FC<DriverNameplateProps> = React.memo(
       ctx.fillStyle = primaryColor || '#38bdf8';
       ctx.fillRect(28, 30, 14, 60);
 
-      // Rank pill + Name + Status badge
+      // Rank pill + Name + Status badge (measured to prevent collisions)
       const rankText = positionRank ? `P${positionRank}` : '--';
       ctx.fillStyle = positionRank === 1 ? '#facc15' : '#38bdf8';
       ctx.font = '900 34px system-ui, -apple-system, sans-serif';
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
-      ctx.fillText(rankText, 56, 61);
+      const rankW = ctx.measureText(rankText).width;
+      ctx.fillText(rankText, 54, 61);
 
       const badge = !connected
         ? 'OFF'
@@ -82,11 +91,20 @@ export const DriverNameplateSprite: React.FC<DriverNameplateProps> = React.memo(
         ? 'IA'
         : '';
 
+      const nameX = Math.max(122, Math.ceil(54 + rankW + 14));
+      const rightLimit = badge ? 404 : 482;
+      const maxNameW = Math.max(60, rightLimit - nameX);
+
       ctx.fillStyle = '#f8fafc';
       ctx.font = '800 32px system-ui, -apple-system, sans-serif';
-      const maxNameChars = badge ? 13 : 16;
-      const shortName = name.length > maxNameChars ? `${name.slice(0, maxNameChars - 1)}…` : name;
-      ctx.fillText(shortName, 132, 61);
+      let displayName = name || 'Piloto';
+      if (ctx.measureText(displayName).width > maxNameW) {
+        while (displayName.length > 1 && ctx.measureText(`${displayName}…`).width > maxNameW) {
+          displayName = displayName.slice(0, -1);
+        }
+        displayName = `${displayName}…`;
+      }
+      ctx.fillText(displayName, nameX, 61, maxNameW);
 
       if (badge) {
         const bx = 414;
@@ -109,17 +127,13 @@ export const DriverNameplateSprite: React.FC<DriverNameplateProps> = React.memo(
     }
 
     texture.needsUpdate = true;
-  }, [canvas, texture, name, primaryColor, positionRank, isAi, inPit, finished, connected]);
+  }, [texRes, name, primaryColor, positionRank, isAi, inPit, finished, connected]);
 
-  useEffect(() => {
-    return () => {
-      texture.dispose();
-    };
-  }, [texture]);
+  if (!texRes) return null;
 
   return (
     <sprite position={NAMEPLATE_POS} scale={NAMEPLATE_SCALE}>
-      <spriteMaterial map={texture} transparent depthTest={true} depthWrite={false} />
+      <spriteMaterial map={texRes.texture} transparent depthTest={true} depthWrite={false} />
     </sprite>
   );
 });

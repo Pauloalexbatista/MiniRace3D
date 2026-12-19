@@ -1,9 +1,48 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { Suspense, useEffect, useState, useCallback } from 'react';
 import { HomeScreen } from './components/HomeScreen';
-import { TrackEditorMode } from './modes/TrackEditorMode';
-import { RaceMode } from './modes/RaceMode';
 import { useRaceClient } from './multiplayer/useRaceClient';
 import type { CarClass } from './multiplayer/types';
+
+const TrackEditorMode = React.lazy(() =>
+  import('./modes/TrackEditorMode').then((m) => ({ default: m.TrackEditorMode }))
+);
+const RaceMode = React.lazy(() =>
+  import('./modes/RaceMode').then((m) => ({ default: m.RaceMode }))
+);
+
+function ModeLoadingFallback() {
+  return (
+    <div
+      style={{
+        width: '100vw',
+        height: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 14,
+        background: 'radial-gradient(circle at center, #0f172a 0%, #060a14 100%)',
+        color: '#e2e8f0',
+        fontFamily: 'Inter, system-ui, sans-serif',
+      }}
+    >
+      <div
+        style={{
+          width: 42,
+          height: 42,
+          borderRadius: '50%',
+          border: '3px solid rgba(56, 189, 248, 0.25)',
+          borderTopColor: '#38bdf8',
+          animation: 'spin 0.8s linear infinite',
+        }}
+      />
+      <div style={{ fontSize: 14, fontWeight: 700, letterSpacing: '0.03em' }}>
+        A carregar circuito 3D...
+      </div>
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
 
 type AppMode = 'home' | 'editor' | 'race';
 
@@ -134,22 +173,26 @@ export default function App() {
 
   if (appMode === 'editor') {
     return (
-      <TrackEditorMode
-        onBackToHome={() => navigateToMode('home')}
-        onGoToRace={() => navigateToMode('race')}
-      />
+      <Suspense fallback={<ModeLoadingFallback />}>
+        <TrackEditorMode
+          onBackToHome={() => navigateToMode('home')}
+          onGoToRace={() => navigateToMode('race')}
+        />
+      </Suspense>
     );
   }
 
   if (appMode === 'race') {
     return (
-      <RaceMode
-        raceClient={raceClient}
-        initialRoomCode={initialRoomCode}
-        onClearInitialRoomCode={() => setInitialRoomCode(null)}
-        onBackToHome={() => navigateToMode('home')}
-        onGoToEditor={() => navigateToMode('editor')}
-      />
+      <Suspense fallback={<ModeLoadingFallback />}>
+        <RaceMode
+          raceClient={raceClient}
+          initialRoomCode={initialRoomCode}
+          onClearInitialRoomCode={() => setInitialRoomCode(null)}
+          onBackToHome={() => navigateToMode('home')}
+          onGoToEditor={() => navigateToMode('editor')}
+        />
+      </Suspense>
     );
   }
 

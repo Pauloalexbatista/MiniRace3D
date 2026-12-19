@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RigidBody, CuboidCollider, RapierRigidBody, useBeforePhysicsStep } from '@react-three/rapier';
 import { SplineNode, buildSplineArcSampler, computeGridSlotPose } from '../tracks';
@@ -37,6 +37,7 @@ interface BotRuntime {
   lapStartMs: number;
   bestLapMs: number | null;
   lastLapMs: number | null;
+  lapValidForBest: boolean;
   passedHalf: boolean;
   finished: boolean;
   finishTimeMs: number | null;
@@ -267,9 +268,11 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
   }, [aiRacers, spline, isClosed]);
 
   const botsRef = useRef<BotRuntime[]>([]);
+  const [finishedBots, setFinishedBots] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const L = arcSampler.totalLen;
+    const initFinished: Record<string, boolean> = {};
     botsRef.current = aiRacers.map((bot, idx) => {
       const aggression = Math.max(0.25, Math.min(0.95, 0.38 + ((idx * 53 + 17) % 10) * 0.055 + (bot.skill - 0.8) * 0.25));
       const lineAdherence = Math.max(0.55, Math.min(0.98, 0.62 + (bot.skill - 0.75) * 0.9 + ((idx * 29) % 5) * 0.02));
@@ -282,6 +285,7 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
         const recoveredLane = (existingRemote.x - sp.x) * sp.lx + (existingRemote.z - sp.z) * sp.lz;
         const clampedLane = Math.max(-(sp.width || 18) * 0.34, Math.min((sp.width || 18) * 0.34, recoveredLane));
         const initSpeedMs = Math.max(0, (existingRemote.speedKmh || 0) / 3.6);
+        if (existingRemote.finished) initFinished[bot.id] = true;
         return {
           cfg: bot,
           s: remoteS,
@@ -301,6 +305,7 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
           lapStartMs: performance.now(),
           bestLapMs: existingRemote.bestLapMs ?? null,
           lastLapMs: existingRemote.lastLapMs ?? null,
+          lapValidForBest: false,
           passedHalf: remoteS >= L * 0.42,
           finished: Boolean(existingRemote.finished),
           finishTimeMs: existingRemote.finishTimeMs ?? null,
@@ -345,6 +350,7 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
         lapStartMs: performance.now(),
         bestLapMs: null,
         lastLapMs: null,
+        lapValidForBest: true,
         passedHalf: false,
         finished: false,
         finishTimeMs: null,
@@ -366,6 +372,7 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
         vz: 0,
       };
     });
+    setFinishedBots(initFinished);
     emitAccRef.current = 0;
   }, [aiRacers, initialSlots, arcSampler]);
 
@@ -483,7 +490,8 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
 
           const countCongestionInLane = (candLane: number): number => {
             let penalty = 0;
-            const checkLane = (ox: number, oz: number) => {
+            const checkLane = (ox: number, oy: number, oz: number) => {
+              if (Math.abs(oy - bot.y) > 4.5) return;
               const odx = ox - bot.x;
               const odz = oz - bot.z;
               const ofwd = odx * spCurr.tx + odz * spCurr.tz;
@@ -492,18 +500,19 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
               const gap = Math.abs(olat - candLane);
               if (gap < 2.8) penalty += (2.8 - gap) * 14;
             };
-            if (localSample) checkLane(localSample.x, localSample.z);
+            if (localSample) checkLane(localSample.x, localSample.y, localSample.z);
             for (let j = 0; j < bots.length; j++) {
-              if (i !== j) checkLane(bots[j].x, bots[j].z);
+              if (i !== j) checkLane(bots[j].x, bots[j].y, bots[j].z);
             }
             for (let r = 0; r < remoteEntries.length; r++) {
               const rc = remoteEntries[r].curr;
-              if (!rc.isAi) checkLane(rc.x, rc.z);
+              if (!rc.isAi) checkLane(rc.x, rc.y, rc.z);
             }
             return penalty;
           };
 
-          const checkObstacle = (ox: number, oz: number, ovx: number, ovz: number) => {
+          const checkObstacle = (ox: number, oy: number, oz: number, ovx: number, ovz: number) => {
+            if (Math.abs(oy - bot.y) > 4.5) return;
             const dx = ox - bot.x;
             const dz = oz - bot.z;
             const fwdDist = dx * spCurr.tx + dz * spCurr.tz;
@@ -542,15 +551,15 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
           };
 
           if (localSample) {
-            checkObstacle(localSample.x, localSample.z, localSample.vx, localSample.vz);
+            checkObstacle(localSample.x, localSample.y, localSample.z, localSample.vx, localSample.vz);
           }
           for (let j = 0; j < bots.length; j++) {
             if (i === j) continue;
-            checkObstacle(bots[j].x, bots[j].z, bots[j].vx, bots[j].vz);
+            checkObstacle(bots[j].x, bots[j].y, bots[j].z, bots[j].vx, bots[j].vz);
           }
           for (let r = 0; r < remoteEntries.length; r++) {
             const rc = remoteEntries[r].curr;
-            if (!rc.isAi) checkObstacle(rc.x, rc.z, rc.vx, rc.vz);
+            if (!rc.isAi) checkObstacle(rc.x, rc.y, rc.z, rc.vx, rc.vz);
           }
 
           if (slipstreamBoost > 1.0 && cornerLim >= maxCarSpeedMs * 0.92) {
@@ -612,7 +621,8 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
           nextS = Math.min(L, nextS);
         }
         bot.s = nextS;
-        bot.unwrappedDist += ds;
+        const actualDs = isClosed ? ds : Math.max(0, nextS - prevS);
+        bot.unwrappedDist += actualDs;
         bot.wheelRoll += bot.speedMs * dt * 1.5;
 
         if (bot.s >= L * 0.42 && bot.s <= L * 0.75) {
@@ -621,21 +631,41 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
 
         // Start-line lap wrap detection (only after passing half-way checkpoint)
         if (!bot.finished && isClosed && prevS > L * 0.75 && bot.s < L * 0.25 && bot.passedHalf) {
-          const lapMs = Math.max(3000, nowPerf - bot.lapStartMs);
-          bot.lastLapMs = lapMs;
-          if (bot.bestLapMs === null || lapMs < bot.bestLapMs) {
-            bot.bestLapMs = lapMs;
+          if (bot.lapValidForBest) {
+            const lapMs = Math.max(3000, nowPerf - bot.lapStartMs);
+            bot.lastLapMs = lapMs;
+            if (bot.bestLapMs === null || lapMs < bot.bestLapMs) {
+              bot.bestLapMs = lapMs;
+            }
           }
+          bot.lapValidForBest = true;
           bot.completedLaps += 1;
           bot.passedHalf = false;
           if (bot.completedLaps >= totalLaps) {
             bot.finished = true;
             bot.finishTimeMs = Math.max(1000, nowPerf - raceStartPerfRef.current);
             bot.lapNumber = totalLaps;
+            const finishedId = bot.cfg.id;
+            setFinishedBots((prev) => (prev[finishedId] ? prev : { ...prev, [finishedId]: true }));
           } else {
             bot.lapNumber += 1;
             bot.lapStartMs = nowPerf;
           }
+        } else if (!bot.finished && !isClosed && bot.s >= L - 2.0) {
+          if (bot.lapValidForBest) {
+            const lapMs = Math.max(3000, nowPerf - bot.lapStartMs);
+            bot.lastLapMs = lapMs;
+            if (bot.bestLapMs === null || lapMs < bot.bestLapMs) {
+              bot.bestLapMs = lapMs;
+            }
+          }
+          bot.lapValidForBest = true;
+          bot.completedLaps = totalLaps;
+          bot.lapNumber = totalLaps;
+          bot.finished = true;
+          bot.finishTimeMs = Math.max(1000, nowPerf - raceStartPerfRef.current);
+          const finishedId = bot.cfg.id;
+          setFinishedBots((prev) => (prev[finishedId] ? prev : { ...prev, [finishedId]: true }));
         }
       } else {
         bot.isBraking = false;
@@ -798,6 +828,7 @@ export const AIRacerManager: React.FC<AIRacerManagerProps> = React.memo(({
               primaryColor={bot.primaryColor}
               positionRank={standingsMap?.[bot.id]}
               isAi={true}
+              finished={Boolean(finishedBots[bot.id])}
             />
           </RigidBody>
         );

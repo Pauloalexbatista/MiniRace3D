@@ -286,7 +286,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
   const [isSyncingCircuits, setIsSyncingCircuits] = useState<boolean>(false);
   const [driverProfile, setDriverProfile] = useState<DriverProfile>(loadInitialProfile);
   const [raceTunings, setRaceTunings] = useState<Record<CarClass, CarTuning>>(() =>
-    loadInitialTunings(loadInitialProfile())
+    loadInitialTunings(driverProfile)
   );
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -327,10 +327,30 @@ export const RaceMode: React.FC<RaceModeProps> = ({
   const lastSoloOnlyKeyRef = useRef<string>('');
   const minimapDotsRef = useRef<MinimapDriverDot[]>([]);
   const autoJoinedCodeRef = useRef<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const profileNameDebounceRef = useRef<number | null>(null);
+  const [finishCountdownTick, setFinishCountdownTick] = useState<number>(0);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    window.setTimeout(() => setToastMsg(null), 3500);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToastMsg(null);
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      if (profileNameDebounceRef.current !== null) {
+        window.clearTimeout(profileNameDebounceRef.current);
+      }
+    };
   }, []);
 
   // Persist driver profile & per-class tunings locally
@@ -674,6 +694,16 @@ export const RaceMode: React.FC<RaceModeProps> = ({
     : currentRoom?.status === 'finished';
 
   useEffect(() => {
+    if (!localSampleSnap.finished || isRaceFinished || !raceClient.finishDeadlineLocalMs) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setFinishCountdownTick((t) => t + 1);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [localSampleSnap.finished, isRaceFinished, raceClient.finishDeadlineLocalMs]);
+
+  useEffect(() => {
     if (!isActiveRace) return;
     if (isRaceFinished) {
       setRacePhase('finished');
@@ -874,6 +904,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
         if (isSoloRacing && soloFinishTimerRef.current === null) {
           updateSoloStandingsIfDue(true);
           soloFinishTimerRef.current = window.setTimeout(() => {
+            soloFinishTimerRef.current = null;
             updateSoloStandingsIfDue(true);
             setSoloFinished(true);
           }, 1500);
@@ -933,6 +964,10 @@ export const RaceMode: React.FC<RaceModeProps> = ({
 
   const standingsRankMapRef = useRef<Record<string, number>>(standingsRankMap);
   standingsRankMapRef.current = standingsRankMap;
+  const currentRoomRef = useRef(currentRoom);
+  currentRoomRef.current = currentRoom;
+  const activeAiRacersRef = useRef(activeAiRacers);
+  activeAiRacersRef.current = activeAiRacers;
 
   const standingsById = useMemo(() => {
     const m: Record<string, RaceStandingEntry> = {};
@@ -944,8 +979,9 @@ export const RaceMode: React.FC<RaceModeProps> = ({
 
   const { cachedGridPoses, cachedRemotePosesF1, cachedRemotePosesOther } = useMemo(() => {
     const isClosedFlag = activeRaceCircuit?.isClosed ?? true;
+    const themeId = activeRaceCircuit?.trackThemeId;
     const poses = Array.from({ length: 12 }, (_, slot) =>
-      computeGridSlotPose(currentSpline, isClosedFlag, slot)
+      computeGridSlotPose(currentSpline, isClosedFlag, slot, themeId)
     );
     const f1Poses = poses.map((sp) => ({
       pos: [sp.x, sp.y + 0.04, sp.z] as [number, number, number],
@@ -960,7 +996,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
       cachedRemotePosesF1: f1Poses,
       cachedRemotePosesOther: otherPoses,
     };
-  }, [currentSpline, activeRaceCircuit?.isClosed]);
+  }, [currentSpline, activeRaceCircuit?.isClosed, activeRaceCircuit?.trackThemeId]);
 
   // 60ms Minimap dots aggregation (updates ref directly, zero React re-renders!)
   useEffect(() => {
@@ -976,6 +1012,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
       dots.push({
         id: myDriverId,
         x: localS ? localS.x : myFallback.x,
+        y: localS ? localS.y : myFallback.y,
         z: localS ? localS.z : myFallback.z,
         color: myPrimaryColor,
         isMe: true,
@@ -985,14 +1022,16 @@ export const RaceMode: React.FC<RaceModeProps> = ({
         position: rankMap[myDriverId] || myGridSlot + 1,
       });
 
-      if (isOnlineRacing && currentRoom) {
-        for (const p of currentRoom.players) {
+      const liveRoom = currentRoomRef.current;
+      if (isOnlineRacing && liveRoom) {
+        for (const p of liveRoom.players) {
           if (p.id === myDriverId) continue;
           const remote = raceClient.remoteCarsRef.current.get(p.id)?.curr;
           const fallback = remote ?? cachedGridPoses[Math.max(0, Math.min(11, p.gridSlot))] ?? cachedGridPoses[0];
           dots.push({
             id: p.id,
             x: remote ? remote.x : fallback.x,
+            y: remote ? remote.y : fallback.y,
             z: remote ? remote.z : fallback.z,
             color: p.primaryColor,
             isMe: false,
@@ -1020,7 +1059,8 @@ export const RaceMode: React.FC<RaceModeProps> = ({
       const aiMap = new Map<string, NetCarState>();
       for (const st of hostAiStatesRef.current) aiMap.set(st.id, st);
 
-      for (const bot of activeAiRacers) {
+      const liveAiRacers = activeAiRacersRef.current;
+      for (const bot of liveAiRacers) {
         const hostSt = isSoloRacing || isHost ? aiMap.get(bot.id) : undefined;
         const remoteSt = !hostSt ? raceClient.remoteCarsRef.current.get(bot.id)?.curr : undefined;
         const st = hostSt || remoteSt;
@@ -1028,6 +1068,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
         dots.push({
           id: bot.id,
           x: st ? st.x : fallback.x,
+          y: st ? st.y : fallback.y,
           z: st ? st.z : fallback.z,
           color: bot.primaryColor,
           isMe: false,
@@ -1081,14 +1122,11 @@ export const RaceMode: React.FC<RaceModeProps> = ({
     isOnlineRacing,
     isSoloRacing,
     isHost,
-    currentRoom,
-    activeRaceCircuit,
     currentSpline,
     cachedGridPoses,
     myDriverId,
     myGridSlot,
     myPrimaryColor,
-    activeAiRacers,
     raceClient.remoteCarsRef,
   ]);
 
@@ -1158,6 +1196,10 @@ export const RaceMode: React.FC<RaceModeProps> = ({
   };
 
   const handleConfirmStartSoloRace = () => {
+    if (soloFinishTimerRef.current !== null) {
+      window.clearTimeout(soloFinishTimerRef.current);
+      soloFinishTimerRef.current = null;
+    }
     setSoloFinished(false);
     setSoloCountdownSync(null);
     setSoloStandings([]);
@@ -1299,6 +1341,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
         : null;
 
     const myStanding = standingsById[myDriverId];
+    void finishCountdownTick;
     const finishBannerData =
       localSampleSnap.finished && !isRaceFinished
         ? {
@@ -1812,6 +1855,10 @@ export const RaceMode: React.FC<RaceModeProps> = ({
             isHost={isHost}
             isSolo={isSoloRacing}
             onReturnToLobby={() => {
+              if (soloFinishTimerRef.current !== null) {
+                window.clearTimeout(soloFinishTimerRef.current);
+                soloFinishTimerRef.current = null;
+              }
               if (isSoloRacing) {
                 setSoloSession((prev) => (prev ? { ...prev, status: 'garage', isReady: false } : null));
                 setSoloFinished(false);
@@ -1924,7 +1971,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
       <div style={{
         width: '100%',
         boxSizing: 'border-box',
-        minHeight: '100vh',
+        height: '100%',
         overflowY: 'auto',
         background: 'linear-gradient(180deg, #060913 0%, #0f172a 100%)',
         color: '#f8fafc',
@@ -2083,7 +2130,13 @@ export const RaceMode: React.FC<RaceModeProps> = ({
                   prev ? { ...prev, driverProfile: { ...prev.driverProfile, name } } : null
                 );
               } else {
-                raceClient.updateProfile({ name });
+                if (profileNameDebounceRef.current !== null) {
+                  window.clearTimeout(profileNameDebounceRef.current);
+                }
+                profileNameDebounceRef.current = window.setTimeout(() => {
+                  profileNameDebounceRef.current = null;
+                  raceClient.updateProfile({ name });
+                }, 250);
               }
             }}
             carClass={effectiveMyClass}
@@ -2544,7 +2597,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
     <div style={{
       width: '100%',
       boxSizing: 'border-box',
-      minHeight: '100vh',
+      height: '100%',
       overflowY: 'auto',
       background: 'radial-gradient(circle at 85% 10%, rgba(225, 29, 72, 0.14), transparent 40%), linear-gradient(180deg, #060913 0%, #0f172a 100%)',
       color: '#f8fafc',

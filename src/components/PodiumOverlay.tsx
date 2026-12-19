@@ -19,7 +19,7 @@ export interface PodiumOverlayProps {
 }
 
 function formatTimeMs(ms: number | null | undefined): string {
-  if (ms == null || ms <= 0) return '--:--.--';
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return '--:--.--';
   const totalSec = ms / 1000;
   const mins = Math.floor(totalSec / 60);
   const secs = Math.floor(totalSec % 60);
@@ -163,7 +163,7 @@ export const PodiumOverlay: React.FC<PodiumOverlayProps> = React.memo(({
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 12, fontWeight: 800 }}>
                     <span style={{ color: '#e2e8f0' }}>
-                      {entry.finished ? `⏱️ ${formatTimeMs(entry.finishTimeMs)}` : `Volta ${entry.lapNumber}/${totalLaps}`}
+                      {entry.finished ? `⏱️ ${formatTimeMs(entry.finishTimeMs)}` : `Volta ${Math.max(1, Math.min(totalLaps, entry.lapNumber))}/${totalLaps}`}
                     </span>
                     <span style={{ color: '#34d399' }}>
                       Melhor: {formatTimeMs(entry.bestLapMs)}
@@ -179,9 +179,9 @@ export const PodiumOverlay: React.FC<PodiumOverlayProps> = React.memo(({
             background: 'rgba(15, 23, 42, 0.8)',
             border: '1px solid rgba(255, 255, 255, 0.1)',
             borderRadius: 14,
-            overflow: 'hidden',
+            overflowX: 'auto',
           }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+            <table style={{ width: '100%', minWidth: 560, borderCollapse: 'collapse', fontSize: 12.5 }}>
               <thead>
                 <tr style={{ background: 'rgba(30, 41, 59, 0.9)', color: '#94a3b8', textAlign: 'left', fontSize: 10.5, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
                   <th style={{ padding: '10px 12px' }}>Pos</th>
@@ -223,7 +223,7 @@ export const PodiumOverlay: React.FC<PodiumOverlayProps> = React.memo(({
                         ) : entry.finished ? (
                           <span style={{ color: '#34d399' }}>🏁 Terminou</span>
                         ) : (
-                          <span style={{ color: '#fbbf24' }}>⏱️ Em pista (V{entry.lapNumber}/{totalLaps})</span>
+                          <span style={{ color: '#fbbf24' }}>⏱️ Em pista (V{Math.max(1, Math.min(totalLaps, entry.lapNumber))}/{totalLaps})</span>
                         )}
                       </td>
                       <td style={{ padding: '9px 12px', fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: '#f8fafc' }}>
@@ -257,6 +257,7 @@ export const PodiumOverlay: React.FC<PodiumOverlayProps> = React.memo(({
         }}>
           {isHost || isSolo ? (
             <button
+              type="button"
               onClick={onReturnToLobby}
               style={{
                 background: 'linear-gradient(135deg, #10b981, #059669)',
@@ -284,6 +285,7 @@ export const PodiumOverlay: React.FC<PodiumOverlayProps> = React.memo(({
           )}
 
           <button
+            type="button"
             onClick={onLeaveRoom}
             style={{
               background: 'rgba(239, 68, 68, 0.18)',

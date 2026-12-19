@@ -5,6 +5,10 @@ import { SplineNode, RoadBranch, SceneryPatch, SprayCanType, computeSpline } fro
 import { getZone } from '../trackCorridor';
 import { TUNNEL_ARCH_HEIGHT, TUNNEL_MOUNTAIN_CLEARANCE } from '../tunnelCamera';
 
+// Shared unit geometries for live spray brush cursor (scaled by sprayRadius)
+const SPRAY_RING_GEO = new THREE.RingGeometry(0.94, 1.0, 48);
+const SPRAY_CIRCLE_GEO = new THREE.CircleGeometry(1, 48);
+
 function appendTransformedGeo(
   src: THREE.BufferGeometry,
   mat: THREE.Matrix4,
@@ -1596,15 +1600,13 @@ export const Scenery3D: React.FC<Scenery3DProps> = React.memo(({
         </mesh>
       )}
 
-      {/* 6. Live Spray Can 3D Brush Ring on Ground */}
+      {/* 6. Live Spray Can 3D Brush Ring on Ground (shared unit geometries scaled by radius) */}
       {activeSpray && cursorPos && (
-        <group position={[cursorPos[0], groundY + 0.45, cursorPos[1]]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={5}>
-            <ringGeometry args={[Math.max(2, sprayRadius - 2.2), sprayRadius, 48]} />
+        <group position={[cursorPos[0], groundY + 0.45, cursorPos[1]]} scale={[sprayRadius, 1, sprayRadius]}>
+          <mesh geometry={SPRAY_RING_GEO} rotation={[-Math.PI / 2, 0, 0]} renderOrder={5}>
             <meshBasicMaterial color={cursorColor} transparent opacity={0.85} side={THREE.DoubleSide} />
           </mesh>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} renderOrder={5}>
-            <circleGeometry args={[sprayRadius, 48]} />
+          <mesh geometry={SPRAY_CIRCLE_GEO} rotation={[-Math.PI / 2, 0, 0]} renderOrder={5}>
             <meshBasicMaterial color={cursorColor} transparent opacity={0.16} side={THREE.DoubleSide} />
           </mesh>
         </group>

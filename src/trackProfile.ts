@@ -139,6 +139,20 @@ export interface CalculatedCrossSection {
 }
 
 /**
+ * Resolves and clamps road width strictly within the active theme bounds.
+ */
+export function resolveRoadWidth(
+  rawWidth: number | undefined,
+  themeConfig: TrackThemeConfig = TRACK_THEMES.f1_modern
+): number {
+  const roadW =
+    typeof rawWidth === 'number' && Number.isFinite(rawWidth) && rawWidth > 0
+      ? rawWidth
+      : themeConfig.defaultRoadWidth;
+  return Math.max(themeConfig.minRoadWidth, Math.min(themeConfig.maxRoadWidth, roadW));
+}
+
+/**
  * Calculates adaptive, proportional dimensions for a track cross-section node.
  * Eliminates arbitrary fixed meters and smoothly scales all layers.
  */
@@ -158,8 +172,7 @@ export function calculateCrossSection(
     wallThickness?: number;
   }
 ): CalculatedCrossSection {
-  const roadW = rawWidth || themeConfig.defaultRoadWidth;
-  const clampedRoadW = Math.max(themeConfig.minRoadWidth, Math.min(themeConfig.maxRoadWidth, roadW));
+  const clampedRoadW = resolveRoadWidth(rawWidth, themeConfig);
   const halfWidth = clampedRoadW / 2;
 
   const whiteLineWidth = nodeOverrides?.whiteLineWidth ?? 0.4;
@@ -241,8 +254,7 @@ export function buildTrackFrames(spline: SplineNode[], isClosed: boolean = true,
 
     if (curr.banking) {
       const bankingRad = Math.abs((curr.banking * Math.PI) / 180);
-      const maxHalfW = cross.halfWidth + (cross.shoulderWidth || 8.0) + (cross.barrierThickness || 1.0);
-      const yDrop = Math.sin(bankingRad) * maxHalfW;
+      const yDrop = Math.sin(bankingRad) * cross.halfWidth;
       pCurr.y += yDrop;
     }
 

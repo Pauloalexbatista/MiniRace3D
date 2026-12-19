@@ -24,6 +24,11 @@ const AI_ROSTER = [
   { name: 'G. Russell', primaryColor: '#0f766e', secondaryColor: '#cbd5e1' },
 ];
 
+function finiteNum(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function clampInt(val, min, max, fallback) {
   const n = Number(val);
   if (!Number.isFinite(n)) return fallback;
@@ -73,32 +78,112 @@ function estimateCircuitLengthMeters(circuitData) {
   return Math.round(total);
 }
 
-export function loadCircuitFromDisk(circuitsDir, circuitId) {
-  if (!circuitsDir || !circuitId || !fs.existsSync(circuitsDir)) return null;
-  const targetNorm = normalizeLookupKey(circuitId);
+const ALLOWED_WS_ORIGINS_RAW = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const ALLOW_ALL_WS_ORIGINS = ALLOWED_WS_ORIGINS_RAW.includes('*');
+const ALLOWED_WS_ORIGINS_SET = new Set(ALLOWED_WS_ORIGINS_RAW);
+
+function isLocalhostHostname(hostname) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+}
+
+function isAllowedWsOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  if (ALLOW_ALL_WS_ORIGINS || ALLOWED_WS_ORIGINS_SET.has(origin)) return true;
   try {
-    const files = fs.readdirSync(circuitsDir).filter((f) => f.endsWith('.json') && !f.startsWith('.'));
+    const parsedOrigin = new URL(origin);
+    const hostHeader = String(req.headers.host || '').trim();
+    if (hostHeader && parsedOrigin.host === hostHeader) return true;
+    const hostOnly = hostHeader.split(':')[0];
+    if (isLocalhostHostname(parsedOrigin.hostname) && isLocalhostHostname(hostOnly)) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+const CIRCUIT_CACHE_TTL_MS = 15000;
+const circuitCacheByDir = new Map(); // dir -> { dirMtimeMs, cachedAtMs, entries: Array<{ file, parsed, normFile, normName }> }
+
+export function invalidateCircuitCache(circuitsDir) {
+  if (circuitsDir) {
+    circuitCacheByDir.delete(path.resolve(circuitsDir));
+  } else {
+    circuitCacheByDir.clear();
+  }
+}
+
+function getCachedCircuitEntries(circuitsDir) {
+  const resolvedDir = path.resolve(circuitsDir);
+  if (!fs.existsSync(resolvedDir)) {
+    circuitCacheByDir.delete(resolvedDir);
+    return [];
+  }
+  let dirMtimeMs = 0;
+  try {
+    dirMtimeMs = fs.statSync(resolvedDir).mtimeMs;
+  } catch {
+    return [];
+  }
+  const now = Date.now();
+  const cached = circuitCacheByDir.get(resolvedDir);
+  if (
+    cached &&
+    cached.dirMtimeMs === dirMtimeMs &&
+    now - cached.cachedAtMs < CIRCUIT_CACHE_TTL_MS
+  ) {
+    return cached.entries;
+  }
+
+  const entries = [];
+  try {
+    const files = fs
+      .readdirSync(resolvedDir)
+      .filter((f) => f.endsWith('.json') && !f.startsWith('.'));
     for (const file of files) {
-      const fullPath = path.join(circuitsDir, file);
+      const fullPath = path.resolve(resolvedDir, file);
+      if (!fullPath.startsWith(resolvedDir + path.sep)) continue;
       try {
         const raw = fs.readFileSync(fullPath, 'utf8');
         const parsed = JSON.parse(raw);
-        if (
-          parsed?.id === circuitId ||
-          file === circuitId ||
-          file === `${circuitId}.json` ||
-          normalizeLookupKey(file) === targetNorm ||
-          normalizeLookupKey(parsed?.name) === targetNorm
-        ) {
-          parsed.fileName = file;
-          return parsed;
+        if (!parsed || !Array.isArray(parsed.controlPoints) || parsed.controlPoints.length < 2) {
+          continue;
         }
+        parsed.fileName = file;
+        entries.push({
+          file,
+          parsed,
+          normFile: normalizeLookupKey(file),
+          normName: normalizeLookupKey(parsed?.name),
+        });
       } catch {
         // Ignore malformed circuit file
       }
     }
   } catch {
     // Ignore directory read error
+  }
+  circuitCacheByDir.set(resolvedDir, { dirMtimeMs, cachedAtMs: now, entries });
+  return entries;
+}
+
+export function loadCircuitFromDisk(circuitsDir, circuitId) {
+  if (!circuitsDir || !circuitId) return null;
+  const targetNorm = normalizeLookupKey(circuitId);
+  const entries = getCachedCircuitEntries(circuitsDir);
+  for (const entry of entries) {
+    if (
+      entry.parsed?.id === circuitId ||
+      entry.file === circuitId ||
+      entry.file === `${circuitId}.json` ||
+      entry.normFile === targetNorm ||
+      entry.normName === targetNorm
+    ) {
+      return entry.parsed;
+    }
   }
   return null;
 }
@@ -111,7 +196,11 @@ function generateRoomCode(rooms) {
     }
     if (!rooms.has(code)) return code;
   }
-  return `R${crypto.randomInt(100, 999)}`;
+  for (let attempt = 0; attempt < 256; attempt++) {
+    const fallback = `R${crypto.randomInt(1000, 9999)}`;
+    if (!rooms.has(fallback)) return fallback;
+  }
+  return `R${Date.now().toString(36).slice(-4).toUpperCase()}`;
 }
 
 function sendJson(ws, payload) {
@@ -276,7 +365,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
     return httpServer[ATTACHED_SYM];
   }
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   const rooms = new Map();
   const clients = new Map(); // ws -> { id, ws, roomCode, playerId, isAlive, ... }
   const lobbyChatHistory = [];
@@ -353,6 +442,18 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
     for (const player of room.players.values()) {
       if (player.connected && player.ws && player.ws !== excludeClientWs) {
         sendJson(player.ws, payload);
+      }
+    }
+  };
+
+  const broadcastRawToRoom = (room, rawJson) => {
+    for (const player of room.players.values()) {
+      if (player.connected && player.ws && player.ws.readyState === WebSocket.OPEN) {
+        try {
+          player.ws.send(rawJson);
+        } catch {
+          // Ignore send errors on closing sockets
+        }
       }
     }
   };
@@ -439,6 +540,13 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       }
     }
 
+    if (room.status === 'racing' && (room.finishDeadlineMs || room.finishCounter > 0)) {
+      const stillRacingHumans = connectedHumans.filter((p) => !p.finished);
+      if (stillRacingHumans.length === 0) {
+        room.finishDeadlineMs = Math.min(room.finishDeadlineMs || Infinity, Date.now() + 1500);
+      }
+    }
+
     broadcastRoomsListToLobby();
     broadcastOnlinePlayers();
   };
@@ -464,6 +572,22 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
   };
 
   const handleMessage = (client, rawData) => {
+    const msgNow = Date.now();
+    if (msgNow - client.msgWindowStartMs >= 1000) {
+      client.msgWindowStartMs = msgNow;
+      client.msgCountInWindow = 0;
+    }
+    client.msgCountInWindow++;
+    if (client.msgCountInWindow > 300) {
+      try {
+        client.ws.close(1008, 'Rate limit exceeded');
+      } catch {}
+      return;
+    }
+    if (client.msgCountInWindow > 120) {
+      return;
+    }
+
     let msg;
     try {
       msg = JSON.parse(String(rawData));
@@ -472,6 +596,25 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       return;
     }
     if (!msg || typeof msg.type !== 'string') return;
+
+    if (
+      msg.type === 'create_room' ||
+      msg.type === 'join_room' ||
+      msg.type === 'update_room_settings'
+    ) {
+      if (msgNow - client.heavyWindowStartMs >= 5000) {
+        client.heavyWindowStartMs = msgNow;
+        client.heavyCountInWindow = 0;
+      }
+      client.heavyCountInWindow++;
+      if (client.heavyCountInWindow > 10) {
+        sendJson(client.ws, {
+          type: 'error',
+          message: 'Demasiados pedidos de sala. Aguarda alguns segundos.',
+        });
+        return;
+      }
+    }
 
     if (msg.type === 'ping') {
       sendJson(client.ws, {
@@ -588,6 +731,11 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       if (!targetClient || targetClient.roomCode === activeRoom.code) return;
 
       const now = Date.now();
+      if (client.inviteTimestamps.size > 16) {
+        for (const [tid, ts] of client.inviteTimestamps.entries()) {
+          if (now - ts > 60000) client.inviteTimestamps.delete(tid);
+        }
+      }
       const lastInviteMs = client.inviteTimestamps.get(targetClient.id) || 0;
       if (now - lastInviteMs < 5000) return;
       client.inviteTimestamps.set(targetClient.id, now);
@@ -638,6 +786,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
 
       const hostPlayer = {
         id: hostId,
+        reconnectToken: crypto.randomBytes(16).toString('hex'),
         name: sanitizeText(hostProfile.name, 20, client.name || 'Piloto 1'),
         carClass: hostCarClass,
         primaryColor: sanitizeColor(hostProfile.primaryColor, '#e11d48'),
@@ -707,6 +856,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       sendJson(client.ws, {
         type: 'room_joined',
         selfId: hostId,
+        reconnectToken: hostPlayer.reconnectToken,
         room: serializeRoom(room),
         chatHistory: room.chatHistory,
       });
@@ -726,6 +876,19 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
         return;
       }
 
+      // Prevent duplicate join_room in the same room
+      if (client.roomCode === code && client.playerId && room.players.has(client.playerId)) {
+        const existing = room.players.get(client.playerId);
+        sendJson(client.ws, {
+          type: 'room_joined',
+          selfId: existing.id,
+          reconnectToken: existing.reconnectToken,
+          room: serializeRoom(room),
+          chatHistory: room.chatHistory,
+        });
+        return;
+      }
+
       // Leave previous room if any
       if (client.roomCode && client.roomCode !== code && rooms.has(client.roomCode)) {
         removeOrDisconnectPlayer(rooms.get(client.roomCode), client.playerId, true);
@@ -733,11 +896,30 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
         client.playerId = null;
       }
 
-      // Check reconnection to an active race
+      // Check reconnection to an active race (requires matching private reconnectToken)
       const reconnectId = typeof msg.reconnectId === 'string' ? msg.reconnectId : null;
       if (reconnectId && room.players.has(reconnectId)) {
         const existing = room.players.get(reconnectId);
         if (!existing.connected) {
+          const providedToken =
+            typeof msg.reconnectToken === 'string' ? msg.reconnectToken : '';
+          const expectedToken =
+            typeof existing.reconnectToken === 'string' ? existing.reconnectToken : '';
+          const tokenValid =
+            providedToken.length > 0 &&
+            providedToken.length === expectedToken.length &&
+            crypto.timingSafeEqual(
+              Buffer.from(providedToken, 'utf8'),
+              Buffer.from(expectedToken, 'utf8')
+            );
+          if (!tokenValid) {
+            sendJson(client.ws, {
+              type: 'error',
+              message: 'Token de reconexão inválido.',
+            });
+            return;
+          }
+
           existing.connected = true;
           existing.ws = client.ws;
           existing.disconnectedAt = null;
@@ -747,6 +929,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
           sendJson(client.ws, {
             type: 'room_joined',
             selfId: existing.id,
+            reconnectToken: existing.reconnectToken,
             room: serializeRoom(room),
             chatHistory: room.chatHistory,
           });
@@ -765,6 +948,12 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
                 room: serializeRoom(room),
               });
             }
+          } else if (room.status === 'finished') {
+            sendJson(client.ws, {
+              type: 'race_finished',
+              standings: computeStandings(room),
+              finishedAtMs: Date.now(),
+            });
           }
           broadcastToRoom(room, { type: 'room_updated', room: serializeRoom(room) });
           broadcastRoomsListToLobby();
@@ -794,6 +983,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       const playerId = client.id;
       const newPlayer = {
         id: playerId,
+        reconnectToken: crypto.randomBytes(16).toString('hex'),
         name: sanitizeText(prof.name, 20, client.name || `Piloto ${room.players.size + 1}`),
         carClass: enforceCarClassForRoom(room, prof.carClass),
         primaryColor: sanitizeColor(prof.primaryColor, '#2563eb'),
@@ -832,6 +1022,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       sendJson(client.ws, {
         type: 'room_joined',
         selfId: playerId,
+        reconnectToken: newPlayer.reconnectToken,
         room: serializeRoom(room),
         chatHistory: room.chatHistory,
       });
@@ -848,7 +1039,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
         const pid = client.playerId;
         client.roomCode = null;
         client.playerId = null;
-        removeOrDisconnectPlayer(room, pid, room.status === 'lobby' || room.status === 'finished');
+        removeOrDisconnectPlayer(room, pid, true);
       }
       sendJson(client.ws, { type: 'left_room' });
       sendJson(client.ws, { type: 'rooms_list', rooms: getRoomSummaries() });
@@ -980,20 +1171,26 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
 
     if (msg.type === 'update_room_settings') {
       if (room.hostId !== player.id || room.status !== 'lobby') return;
+      let settingsChanged = false;
       if (msg.name !== undefined) {
         room.name = sanitizeText(msg.name, 40, room.name);
       }
       if (msg.carCategory !== undefined && VALID_CATEGORIES.includes(msg.carCategory)) {
+        if (room.carCategory !== msg.carCategory) settingsChanged = true;
         room.carCategory = msg.carCategory;
         if (room.carCategory !== 'open') {
           for (const p of room.players.values()) {
             p.carClass = room.carCategory;
+            if (p.ws && clients.has(p.ws)) {
+              clients.get(p.ws).carClass = room.carCategory;
+            }
           }
         }
       }
       if (msg.circuitId !== undefined || msg.circuitData !== undefined) {
         const nextCircuit = resolveCircuit(msg.circuitId, msg.circuitData);
         if (nextCircuit) {
+          settingsChanged = true;
           room.circuitData = nextCircuit;
           room.circuitId = nextCircuit.id || msg.circuitId || nextCircuit.name || room.circuitId;
           room.circuitName = sanitizeText(
@@ -1007,19 +1204,31 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
         }
       }
       if (msg.totalLaps !== undefined) {
-        room.totalLaps = clampInt(msg.totalLaps, 1, 20, room.totalLaps);
+        const nextLaps = clampInt(msg.totalLaps, 1, 20, room.totalLaps);
+        if (nextLaps !== room.totalLaps) settingsChanged = true;
+        room.totalLaps = nextLaps;
       }
       if (msg.speedPreset !== undefined && VALID_SPEED_PRESETS.includes(msg.speedPreset)) {
+        if (msg.speedPreset !== room.speedPreset) settingsChanged = true;
         room.speedPreset = msg.speedPreset;
       }
       if (msg.environmentTheme !== undefined && VALID_ENV_THEMES.includes(msg.environmentTheme)) {
+        if (msg.environmentTheme !== room.environmentTheme) settingsChanged = true;
         room.environmentTheme = msg.environmentTheme;
       }
       if (msg.aiCount !== undefined) {
-        room.aiCount = clampInt(msg.aiCount, 0, 11, room.aiCount);
+        const nextAi = clampInt(msg.aiCount, 0, 11, room.aiCount);
+        if (nextAi !== room.aiCount) settingsChanged = true;
+        room.aiCount = nextAi;
+      }
+      if (settingsChanged) {
+        for (const p of room.players.values()) {
+          p.isReady = false;
+        }
       }
       broadcastToRoom(room, { type: 'room_updated', room: serializeRoom(room) });
       broadcastRoomsListToLobby();
+      broadcastOnlinePlayers();
       return;
     }
 
@@ -1056,36 +1265,43 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       }
       const state = {
         id: player.id,
-        x: Number(msg.x) || 0,
-        y: Number(msg.y) || 0,
-        z: Number(msg.z) || 0,
-        qx: Number(msg.qx) || 0,
-        qy: Number(msg.qy) || 0,
-        qz: Number(msg.qz) || 0,
-        qw: Number.isFinite(Number(msg.qw)) ? Number(msg.qw) : 1,
-        vx: Number(msg.vx) || 0,
-        vy: Number(msg.vy) || 0,
-        vz: Number(msg.vz) || 0,
-        steer: Number(msg.steer) || 0,
-        speedKmh: Number(msg.speedKmh) || 0,
-        wheelRoll: Number(msg.wheelRoll) || 0,
+        x: finiteNum(msg.x, 0),
+        y: finiteNum(msg.y, 0),
+        z: finiteNum(msg.z, 0),
+        qx: finiteNum(msg.qx, 0),
+        qy: finiteNum(msg.qy, 0),
+        qz: finiteNum(msg.qz, 0),
+        qw: finiteNum(msg.qw, 1),
+        vx: finiteNum(msg.vx, 0),
+        vy: finiteNum(msg.vy, 0),
+        vz: finiteNum(msg.vz, 0),
+        steer: finiteNum(msg.steer, 0),
+        speedKmh: finiteNum(msg.speedKmh, 0),
+        wheelRoll: finiteNum(msg.wheelRoll, 0),
         braking: Boolean(msg.braking),
         headlights: msg.headlights !== undefined ? Boolean(msg.headlights) : true,
         attackModeActive: Boolean(msg.attackModeActive),
         lapNumber: clampInt(msg.lapNumber, 1, 99, player.lapNumber),
         completedLaps: clampInt(msg.completedLaps, 0, 99, player.completedLaps),
-        trackS: Number(msg.trackS) || 0,
-        raceProgress: Number.isFinite(Number(msg.raceProgress))
-          ? Number(msg.raceProgress)
-          : player.raceProgress,
-        surface: typeof msg.surface === 'string' ? msg.surface : 'TRACK',
+        trackS: finiteNum(msg.trackS, player.trackS),
+        raceProgress: finiteNum(msg.raceProgress, player.raceProgress),
+        surface: typeof msg.surface === 'string' ? msg.surface.slice(0, 24) : 'TRACK',
         engineHealth: clampNum(msg.engineHealth, 0, 100, player.engineHealth),
         tireHealth: clampNum(msg.tireHealth, 0, 100, player.tireHealth),
         inPit: Boolean(msg.inPit),
-        bestLapMs: msg.bestLapMs ?? player.bestLapMs,
-        lastLapMs: msg.lastLapMs ?? player.lastLapMs,
+        bestLapMs:
+          Number.isFinite(Number(msg.bestLapMs)) && Number(msg.bestLapMs) > 0
+            ? Number(msg.bestLapMs)
+            : player.bestLapMs,
+        lastLapMs:
+          Number.isFinite(Number(msg.lastLapMs)) && Number(msg.lastLapMs) > 0
+            ? Number(msg.lastLapMs)
+            : player.lastLapMs,
         finished: Boolean(msg.finished || player.finished),
-        finishTimeMs: msg.finishTimeMs ?? player.finishTimeMs,
+        finishTimeMs:
+          Number.isFinite(Number(msg.finishTimeMs)) && Number(msg.finishTimeMs) > 0
+            ? Number(msg.finishTimeMs)
+            : player.finishTimeMs,
         timestampMs: Date.now(),
       };
 
@@ -1100,12 +1316,13 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       if (state.bestLapMs) player.bestLapMs = state.bestLapMs;
       if (state.lastLapMs) player.lastLapMs = state.lastLapMs;
 
-      if (msg.finished && !player.finished && (room.status === 'racing' || room.status === 'countdown')) {
+      if (msg.finished && !player.finished && room.status === 'racing') {
         player.finished = true;
         player.finishOrder = ++room.finishCounter;
+        const reportedFinishMs = Number(msg.finishTimeMs);
         player.finishTimeMs =
-          Number(msg.finishTimeMs) > 0
-            ? Number(msg.finishTimeMs)
+          Number.isFinite(reportedFinishMs) && reportedFinishMs > 0
+            ? reportedFinishMs
             : Math.max(1000, Date.now() - (room.raceGoServerMs || Date.now()));
         state.finished = true;
         state.finishTimeMs = player.finishTimeMs;
@@ -1129,50 +1346,64 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
         return;
       }
       if (!Array.isArray(msg.states)) return;
+      const validAiIds = new Set(room.aiRacers.map((b) => b.id));
       const now = Date.now();
       for (const st of msg.states) {
         if (!st || !st.id) continue;
+        const botId = String(st.id);
+        if (!validAiIds.has(botId)) continue;
+        const prevBot = room.aiStates.get(botId);
         const cleanState = {
-          id: String(st.id),
-          x: Number(st.x) || 0,
-          y: Number(st.y) || 0,
-          z: Number(st.z) || 0,
-          qx: Number(st.qx) || 0,
-          qy: Number(st.qy) || 0,
-          qz: Number(st.qz) || 0,
-          qw: Number.isFinite(Number(st.qw)) ? Number(st.qw) : 1,
-          vx: Number(st.vx) || 0,
-          vy: Number(st.vy) || 0,
-          vz: Number(st.vz) || 0,
-          steer: Number(st.steer) || 0,
-          speedKmh: Number(st.speedKmh) || 0,
-          wheelRoll: Number(st.wheelRoll) || 0,
+          id: botId,
+          x: finiteNum(st.x, 0),
+          y: finiteNum(st.y, 0),
+          z: finiteNum(st.z, 0),
+          qx: finiteNum(st.qx, 0),
+          qy: finiteNum(st.qy, 0),
+          qz: finiteNum(st.qz, 0),
+          qw: finiteNum(st.qw, 1),
+          vx: finiteNum(st.vx, 0),
+          vy: finiteNum(st.vy, 0),
+          vz: finiteNum(st.vz, 0),
+          steer: finiteNum(st.steer, 0),
+          speedKmh: finiteNum(st.speedKmh, 0),
+          wheelRoll: finiteNum(st.wheelRoll, 0),
           braking: Boolean(st.braking),
           headlights: st.headlights !== undefined ? Boolean(st.headlights) : true,
+          attackModeActive: Boolean(st.attackModeActive),
           lapNumber: clampInt(st.lapNumber, 1, 99, 1),
           completedLaps: clampInt(st.completedLaps, 0, 99, 0),
-          trackS: Number(st.trackS) || 0,
-          raceProgress: Number(st.raceProgress) || 0,
-          surface: typeof st.surface === 'string' ? st.surface : 'TRACK',
+          trackS: finiteNum(st.trackS, prevBot?.trackS ?? 0),
+          raceProgress: finiteNum(st.raceProgress, prevBot?.raceProgress ?? 0),
+          surface: typeof st.surface === 'string' ? st.surface.slice(0, 24) : 'TRACK',
           engineHealth: clampNum(st.engineHealth, 0, 100, 100),
           tireHealth: clampNum(st.tireHealth, 0, 100, 100),
           inPit: Boolean(st.inPit),
-          bestLapMs: st.bestLapMs ?? null,
-          lastLapMs: st.lastLapMs ?? null,
+          bestLapMs:
+            Number.isFinite(Number(st.bestLapMs)) && Number(st.bestLapMs) > 0
+              ? Number(st.bestLapMs)
+              : null,
+          lastLapMs:
+            Number.isFinite(Number(st.lastLapMs)) && Number(st.lastLapMs) > 0
+              ? Number(st.lastLapMs)
+              : null,
           finished: Boolean(st.finished),
-          finishTimeMs: st.finishTimeMs ?? null,
+          finishTimeMs:
+            Number.isFinite(Number(st.finishTimeMs)) && Number(st.finishTimeMs) > 0
+              ? Number(st.finishTimeMs)
+              : null,
           isAi: true,
           timestampMs: now,
         };
         room.aiStates.set(cleanState.id, cleanState);
 
-        if (cleanState.finished && !room.aiMeta.has(cleanState.id)) {
+        if (cleanState.finished && room.status === 'racing' && !room.aiMeta.has(cleanState.id)) {
           room.aiMeta.set(cleanState.id, {
             finished: true,
             finishOrder: ++room.finishCounter,
             finishTimeMs:
-              Number(cleanState.finishTimeMs) > 0
-                ? Number(cleanState.finishTimeMs)
+              cleanState.finishTimeMs && cleanState.finishTimeMs > 0
+                ? cleanState.finishTimeMs
                 : Math.max(1000, now - (room.raceGoServerMs || now)),
           });
         }
@@ -1246,6 +1477,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
     }
 
     if (msg.type === 'voice_mute') {
+      if (!player.voiceJoined) return;
       player.voiceMuted = Boolean(msg.muted);
       broadcastToRoom(room, { type: 'room_updated', room: serializeRoom(room) });
       broadcastToRoom(
@@ -1287,6 +1519,10 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
       connectedAt: Date.now(),
       chatTimestamps: [],
       inviteTimestamps: new Map(),
+      msgWindowStartMs: Date.now(),
+      msgCountInWindow: 0,
+      heavyWindowStartMs: Date.now(),
+      heavyCountInWindow: 0,
     };
     clients.set(ws, client);
 
@@ -1333,6 +1569,12 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
     }
     if (pathname !== '/ws/race') return;
 
+    if (!isAllowedWsOrigin(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
@@ -1373,7 +1615,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
           cars[botId] = st;
         }
         const standings = computeStandings(room);
-        broadcastToRoom(room, {
+        const tickJson = JSON.stringify({
           type: 'room_tick',
           serverTimeMs: now,
           status: room.status,
@@ -1382,6 +1624,7 @@ export function attachRaceRoomServer(httpServer, { circuitsDir } = {}) {
           standings,
           cars,
         });
+        broadcastRawToRoom(room, tickJson);
       }
     }
   }, 50);

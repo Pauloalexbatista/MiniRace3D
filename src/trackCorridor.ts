@@ -21,6 +21,7 @@ export const DEFAULT_TRACK_PROFILE: GlobalTrackProfile = {
 };
 
 import type { SplineNode } from './tracks';
+import { resolveRoadWidth, type TrackThemeConfig } from './trackProfile';
 
 // ============================================================
 // PERFIL TRANSVERSAL (por lado) - fonte única de verdade
@@ -178,7 +179,11 @@ export interface Corridor {
  *    (nenhuma desaparece) e o muro mantém-se sempre presente.
  * 4. Erosão + suavização: o encolhimento começa antes do bico e é gradual.
  */
-export function computeCorridor(spline: SplineNode[], isClosed: boolean = true): Corridor {
+export function computeCorridor(
+  spline: SplineNode[],
+  isClosed: boolean = true,
+  themeConfig?: TrackThemeConfig
+): Corridor {
   const N = spline.length;
   const scaleL = new Array(N).fill(1.0);
   const scaleR = new Array(N).fill(1.0);
@@ -187,6 +192,9 @@ export function computeCorridor(spline: SplineNode[], isClosed: boolean = true):
   const wallTL = new Array(N).fill(ZONE_DEFAULTS.wallThickness);
   const wallTR = new Array(N).fill(ZONE_DEFAULTS.wallThickness);
   if (N < 3) return { scaleL, scaleR, wallL, wallR, wallTL, wallTR };
+
+  const halfWidthOf = (node: SplineNode) =>
+    (themeConfig ? resolveRoadWidth(node.width, themeConfig) : (node.width || 18)) / 2;
 
   const idx = (k: number) => (isClosed ? ((k % N) + N) % N : Math.max(0, Math.min(N - 1, k)));
   const totalLen = spline[N - 1].distFromStart ?? 0;
@@ -198,7 +206,7 @@ export function computeCorridor(spline: SplineNode[], isClosed: boolean = true):
   let globalMaxReach = 40;
   for (let i = 0; i < N; i++) {
     const p = spline[i];
-    const hw = (p.width || 18) / 2;
+    const hw = halfWidthOf(p);
     const wTL = getZone(p, 'wallThickness', 'L');
     const wTR = getZone(p, 'wallThickness', 'R');
     wallTL[i] = wTL;
@@ -237,7 +245,7 @@ export function computeCorridor(spline: SplineNode[], isClosed: boolean = true):
     const p = spline[i];
     const prev = spline[idx(i - 1)];
     const next = spline[idx(i + 1)];
-    const hw = (p.width || 18) / 2;
+    const hw = halfWidthOf(p);
 
     // Normal lateral (esquerda = (-ty, tx))
     let tx = next.x - prev.x;
@@ -320,7 +328,7 @@ export function computeCorridor(spline: SplineNode[], isClosed: boolean = true):
 
   for (let i = 0; i < N; i++) {
     const p = spline[i];
-    const hw = (p.width || 18) / 2;
+    const hw = halfWidthOf(p);
     wallL[i] = hw + bermaWidth(p, 'L') * scaleL[i];
     wallR[i] = hw + bermaWidth(p, 'R') * scaleR[i];
   }
@@ -343,9 +351,10 @@ export interface SurfaceSpan {
 export function getSurfaceSpansAt(
   node: SplineNode,
   scaleL: number,
-  scaleR: number
+  scaleR: number,
+  themeConfig?: TrackThemeConfig
 ): { left: SurfaceSpan; right: SurfaceSpan } {
-  const hw = (node.width || 18) / 2;
+  const hw = (themeConfig ? resolveRoadWidth(node.width, themeConfig) : (node.width || 18)) / 2;
   const wWhiteL = getZone(node, 'whiteLineWidth', 'L') * scaleL;
   const wYellowL = getZone(node, 'curbYellowWidth', 'L') * scaleL;
   const wRedL = getZone(node, 'curbRedWidth', 'L') * scaleL;

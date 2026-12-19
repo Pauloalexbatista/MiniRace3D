@@ -51,18 +51,26 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
     };
   }, [open]);
 
-  // Listening loop when user clicks "Alterar" on an action
   useEffect(() => {
-    if (!open || !listeningAction || !baseline) return;
-
+    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        setListeningAction(null);
-        setBaseline(null);
+        if (listeningAction) {
+          setListeningAction(null);
+          setBaseline(null);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, listeningAction, onClose]);
+
+  // Listening loop when user clicks "Alterar" on an action
+  useEffect(() => {
+    if (!open || !listeningAction || !baseline) return;
 
     const timer = window.setInterval(() => {
       const detected = detectNextBindingFromBaseline(baseline);
@@ -74,7 +82,6 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
     }, 50);
 
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
       window.clearInterval(timer);
     };
   }, [open, listeningAction, baseline]);
@@ -82,9 +89,9 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
   if (!open) return null;
 
   const activePad = status.activePad;
-  const steerPct = Math.round(status.live.steer * 100);
-  const throttlePct = Math.round(status.live.throttle * 100);
-  const brakePct = Math.round(status.live.brake * 100);
+  const steerPct = Math.max(-100, Math.min(100, Math.round((Number.isFinite(status.live.steer) ? status.live.steer : 0) * 100)));
+  const throttlePct = Math.max(0, Math.min(100, Math.round((Number.isFinite(status.live.throttle) ? status.live.throttle : 0) * 100)));
+  const brakePct = Math.max(0, Math.min(100, Math.round((Number.isFinite(status.live.brake) ? status.live.brake : 0) * 100)));
 
   return (
     <div
@@ -148,6 +155,7 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             style={{
               background: '#1e293b',
@@ -387,6 +395,7 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
             <span style={{ fontSize: 12.5, fontWeight: 900, color: '#e2e8f0' }}>Mapeamento de Botões</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <button
+                type="button"
                 onClick={() => recalibrateGamepads()}
                 title="Releitura do ponto zero dos analógicos e botões em repouso"
                 style={{
@@ -403,6 +412,7 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
                 Recalibrar Repouso
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setListeningAction(null);
                   setBaseline(null);
@@ -461,6 +471,7 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
                     </span>
                     {customBinding && !isListening && (
                       <button
+                        type="button"
                         onClick={() => setCustomGamepadBinding(row.action, null)}
                         style={{
                           background: 'transparent',
@@ -477,7 +488,8 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
                       </button>
                     )}
                     <button
-                      disabled={!activePad}
+                      type="button"
+                      disabled={!activePad && !isListening}
                       onClick={() => {
                         if (isListening) {
                           setListeningAction(null);
@@ -492,13 +504,13 @@ export const GamepadSettingsModal: React.FC<GamepadSettingsModalProps> = ({ open
                       }}
                       style={{
                         background: isListening ? '#e11d48' : activePad ? '#1e293b' : '#0f172a',
-                        color: activePad ? '#fff' : '#475569',
+                        color: isListening || activePad ? '#fff' : '#475569',
                         border: '1px solid #334155',
                         borderRadius: 7,
                         padding: '4px 10px',
                         fontSize: 11,
                         fontWeight: 800,
-                        cursor: activePad ? 'pointer' : 'not-allowed',
+                        cursor: isListening || activePad ? 'pointer' : 'not-allowed',
                       }}
                     >
                       {isListening ? 'Cancelar' : 'Alterar'}

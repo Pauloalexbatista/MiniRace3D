@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SplineNode, RoadBranch, computeSpline } from './tracks';
-import { computeCorridor, bermaWidth, getZone } from './trackCorridor';
+import { computeCorridor, bermaWidth } from './trackCorridor';
+import { resolveRoadWidth, type TrackThemeConfig } from './trackProfile';
 
 export const OUTDOOR_CHASE_BACK = 13.0;
 export const OUTDOOR_CHASE_HEIGHT = 5.2;
@@ -186,7 +187,8 @@ function extractRunsFromFrames(
 export function buildTunnelIndex(
   spline: SplineNode[],
   isClosed: boolean,
-  branches?: RoadBranch[]
+  branches?: RoadBranch[],
+  themeConfig?: TrackThemeConfig
 ): TunnelIndex {
   const hasMainTunnel = Boolean(spline && spline.length >= 2 && spline.some((s) => Boolean(s.isTunnel)));
   const hasBranchTunnel = Boolean(
@@ -206,7 +208,7 @@ export function buildTunnelIndex(
 
   if (hasMainTunnel) {
     const N = spline.length;
-    const corridor = computeCorridor(spline, isClosed);
+    const corridor = computeCorridor(spline, isClosed, themeConfig);
     const mainFrames: TunnelFrame[] = new Array(N);
     const mainMask: boolean[] = new Array(N);
 
@@ -227,18 +229,15 @@ export function buildTunnelIndex(
       if (vSide.lengthSq() === 0) vSide.set(0, 0, 1);
       vUp.crossVectors(vSide, vTan).normalize();
 
-      const hw = (curr.width || 18) / 2;
+      const hw = (themeConfig ? resolveRoadWidth(curr.width, themeConfig) : (curr.width || 18)) / 2;
       const bL = bermaWidth(curr, 'L');
       const bR = bermaWidth(curr, 'R');
-      const wTL = getZone(curr, 'wallThickness', 'L');
-      const wTR = getZone(curr, 'wallThickness', 'R');
 
       if (curr.banking) {
         const bankingRad = (curr.banking * Math.PI) / 180;
         vSide.applyAxisAngle(vTan, bankingRad);
         vUp.applyAxisAngle(vTan, bankingRad);
-        const maxHalfW = hw + Math.max(bL, bR) + Math.max(wTL, wTR);
-        vCurr.y += Math.sin(Math.abs(bankingRad)) * maxHalfW;
+        vCurr.y += Math.sin(Math.abs(bankingRad)) * hw;
       }
 
       mainFrames[i] = {
