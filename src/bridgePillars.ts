@@ -242,27 +242,46 @@ export function computeBridgePillars(
     return { d: Math.hypot(px - (a.x + t * dx), pz - (a.z + t * dz)), t };
   };
 
-  // Garantir que QUALQUER segmento elevado (acima de outra estrada inferior em > 2.5m)
-  // cuja faixa de ASFALTO sobreponha em 2D a faixa de asfalto inferior seja marcado como viaduto (overpassMask = true),
-  // mesmo quando os eixos centrais não se cruzam diretamente — sem nunca invadir curvas vizinhas!
+  // Garantir que QUALQUER segmento elevado cuja faixa COMPLETA (asfalto + bermas + muros)
+  // sobreponha em 2D a área de qualquer estrada inferior (principal, ramais, box) seja
+  // marcado como viaduto (overpassMask = true), mesmo em cruzamentos oblíquos ou sem cruzamento de eixos.
   for (let i = 0; i < N; i++) {
     const fi = frames[i];
-    if (fi.pos.y < groundY + 2.85) continue;
-    const hwi = fi.width * 0.5;
-    for (let j = 0; j < numMainSegments; j++) {
-      const ringDiff = isClosed
-        ? Math.min(Math.abs(i - j), N - Math.abs(i - j))
-        : Math.abs(i - j);
-      if (ringDiff <= 35) continue;
-      const fj = frames[j];
-      const fjNext = frames[(j + 1) % N];
-      const hwj = fj.width * 0.5;
-      const { d, t } = distToSegXZ(fi.pos.x, fi.pos.z, fj.pos, fjNext.pos);
-      const lowerY = fj.pos.y + t * (fjNext.pos.y - fj.pos.y);
-      if (fi.pos.y > lowerY + 2.5 && d < hwi + hwj + 1.0) {
-        overpassMask[i] = true;
-        break;
+    if (fi.pos.y <= groundY + 1.85) continue;
+    const rawUL = wallOuterDistL?.[i];
+    const rawUR = wallOuterDistR?.[i];
+    const uL = Number.isFinite(rawUL) && rawUL! > 0 ? rawUL! : fi.width * 0.5 + 7.5;
+    const uR = Number.isFinite(rawUR) && rawUR! > 0 ? rawUR! : fi.width * 0.5 + 7.5;
+    const uMax = Math.max(uL, uR);
+    const sampleOffsets = [-uR, -uR * 0.5, 0, uL * 0.5, uL];
+
+    let isOver = false;
+    for (let s = 0; s < allLowerSegments.length && !isOver; s++) {
+      const seg = allLowerSegments[s];
+      if (seg.roadKey === 'main') {
+        const ringDiff = isClosed
+          ? Math.min(Math.abs(i - seg.segIdx), N - Math.abs(i - seg.segIdx))
+          : Math.abs(i - seg.segIdx);
+        if (ringDiff <= 22) continue;
       }
+      const lowerClearR = Math.max(seg.distL, seg.distR) + 4.5;
+      const { d: dC } = distToSegXZ(fi.pos.x, fi.pos.z, seg.p1, seg.p2);
+      if (dC > uMax + lowerClearR + 2.0) continue;
+
+      for (let k = 0; k < sampleOffsets.length; k++) {
+        const off = sampleOffsets[k];
+        const px = fi.pos.x + fi.side.x * off;
+        const pz = fi.pos.z + fi.side.z * off;
+        const { d, t } = distToSegXZ(px, pz, seg.p1, seg.p2);
+        const lowerY = seg.p1.y + t * (seg.p2.y - seg.p1.y);
+        if (fi.pos.y > lowerY + 2.2 && d < lowerClearR) {
+          isOver = true;
+          break;
+        }
+      }
+    }
+    if (isOver) {
+      overpassMask[i] = true;
     }
   }
 
@@ -440,8 +459,19 @@ export function computeBridgePillars(
     const outerMargin = 2.6;
     const pillarRadius = 0.95;
 
+    const rawAvgUL = wallOuterDistL?.[avgUpperIdx];
+    const rawAvgUR = wallOuterDistR?.[avgUpperIdx];
+    const upperOuterHalf = Math.max(
+      halfBridgeDeck,
+      Number.isFinite(rawAvgUL) && rawAvgUL! > 0 ? rawAvgUL! : halfBridgeDeck + 6,
+      Number.isFinite(rawAvgUR) && rawAvgUR! > 0 ? rawAvgUR! : halfBridgeDeck + 6
+    );
+    const deckOuterMargin = 3.2;
+
     let needForward = 0;
     let needBackward = 0;
+    let deckNeedForward = 0;
+    let deckNeedBackward = 0;
     for (const c of group.crossings) {
       const seg = c.lowerSegment;
       const segSide = new THREE.Vector3(seg.side.x, 0, seg.side.z).normalize();
@@ -453,35 +483,104 @@ export function computeBridgePillars(
       ).dot(bridgeTangent);
 
       const cosAngle = Math.max(0.35, Math.abs(bridgeTangent.dot(segSide)));
-      const clearDist = (Math.max(seg.distL, seg.distR) + outerMargin + halfBridgeDeck * Math.abs(bridgeSide.dot(segSide))) / cosAngle;
+      const sideProj = Math.abs(bridgeSide.dot(segSide));
+      const clearDist = (Math.max(seg.distL, seg.distR) + outerMargin + halfBridgeDeck * sideProj) / cosAngle;
+      const deckClearDist = (Math.max(seg.distL, seg.distR) + deckOuterMargin + upperOuterHalf * sideProj) / cosAngle;
 
       needForward = Math.max(needForward, alongCenter + clearDist);
       needBackward = Math.max(needBackward, -alongCenter + clearDist);
+      deckNeedForward = Math.max(deckNeedForward, alongCenter + deckClearDist);
+      deckNeedBackward = Math.max(deckNeedBackward, -alongCenter + deckClearDist);
+    }
+
+    // Sincronizar overpassMask com o vão real dos pilares/tabuleiro para evitar cortes a meio da estrada inferior
+    const spanBack = Math.max(needBackward, deckNeedBackward) + 3.0;
+    const spanFwd = Math.max(needForward, deckNeedForward) + 3.0;
+    const minDeckClearY = Math.max(group.lowerYMin + 1.4, groundY + 1.2);
+    const maxWalk = 70;
+    for (const dir of [-1, 1]) {
+      let enteredSpan = false;
+      for (let step = 0; step <= maxWalk; step++) {
+        let idx = avgUpperIdx + dir * step;
+        if (isClosed) {
+          idx = ((idx % N) + N) % N;
+        } else if (idx < 0 || idx >= N) {
+          break;
+        }
+        const fWalk = frames[idx];
+        if (fWalk.pos.y <= groundY + 1.0) break;
+        const dx = fWalk.pos.x - bridgeSpanCenter.x;
+        const dz = fWalk.pos.z - bridgeSpanCenter.z;
+        const along = dx * bridgeTangent.x + dz * bridgeTangent.z;
+        const perp = Math.abs(dx * bridgeSide.x + dz * bridgeSide.z);
+        const inside = along >= -spanBack && along <= spanFwd && perp < 45;
+        if (inside) {
+          enteredSpan = true;
+          if (fWalk.pos.y > minDeckClearY) {
+            overpassMask[idx] = true;
+          }
+        } else if (enteredSpan || (dir === 1 && along > spanFwd) || (dir === -1 && along < -spanBack) || perp >= 45) {
+          break;
+        }
+      }
     }
 
     const deckPillarOffset = Math.max(2.0, halfBridgeDeck - 1.2);
     for (const fwdOff of [-needBackward, needForward]) {
       const bentCenter = bridgeSpanCenter.clone().add(bridgeTangent.clone().multiplyScalar(fwdOff));
-      const pLeft = bentCenter.clone().add(bridgeSide.clone().multiplyScalar(deckPillarOffset));
-      pLeft.y = baseGroundY + pillarHeight / 2;
 
+      // Encontrar a altura real do tabuleiro mais próxima deste pórtico (até 35 frames)
+      let bestDistSq = Infinity;
+      let bestY = group.upperY;
+      for (let off = -35; off <= 35; off++) {
+        let idx = avgUpperIdx + off;
+        if (isClosed) {
+          idx = ((idx % N) + N) % N;
+        } else if (idx < 0 || idx >= N) {
+          continue;
+        }
+        const fc = frames[idx];
+        const dx = fc.pos.x - bentCenter.x;
+        const dz = fc.pos.z - bentCenter.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestY = fc.pos.y;
+        }
+      }
+
+      if (bestY <= minDeckClearY) continue;
+
+      const pLeft = bentCenter.clone().add(bridgeSide.clone().multiplyScalar(deckPillarOffset));
       const pRight = bentCenter.clone().add(bridgeSide.clone().multiplyScalar(-deckPillarOffset));
-      pRight.y = baseGroundY + pillarHeight / 2;
+
+      // Nunca colocar pilares dentro da faixa/berma/muro de uma estrada inferior
+      const bentHitsLower = allLowerSegments.some(seg =>
+        (seg.p1.y + seg.p2.y) * 0.5 < bestY - 1.4 &&
+        (distToSegXZ(pLeft.x, pLeft.z, seg.p1, seg.p2).d < Math.max(seg.distL, seg.distR) + 1.2 ||
+         distToSegXZ(pRight.x, pRight.z, seg.p1, seg.p2).d < Math.max(seg.distL, seg.distR) + 1.2)
+      );
+      if (bentHitsLower) continue;
+
+      const bentDeckY = bestY - 1.1;
+      const bentPillarHeight = Math.max(2.0, bentDeckY - baseGroundY);
+      pLeft.y = baseGroundY + bentPillarHeight / 2;
+      pRight.y = baseGroundY + bentPillarHeight / 2;
 
       pillarBoxes.push(new THREE.Matrix4().compose(
         pLeft,
         new THREE.Quaternion(),
-        new THREE.Vector3(pillarRadius * 2, pillarHeight, pillarRadius * 2)
+        new THREE.Vector3(pillarRadius * 2, bentPillarHeight, pillarRadius * 2)
       ));
 
       pillarBoxes.push(new THREE.Matrix4().compose(
         pRight,
         new THREE.Quaternion(),
-        new THREE.Vector3(pillarRadius * 2, pillarHeight, pillarRadius * 2)
+        new THREE.Vector3(pillarRadius * 2, bentPillarHeight, pillarRadius * 2)
       ));
 
       const beamCenter = new THREE.Vector3().addVectors(pLeft, pRight).multiplyScalar(0.5);
-      beamCenter.y = upperDeckY - 0.45;
+      beamCenter.y = bentDeckY - 0.45;
       const beamSpan = pLeft.distanceTo(pRight) + 2.0;
 
       const beamDir = new THREE.Vector3().subVectors(pLeft, pRight).normalize();
@@ -495,6 +594,35 @@ export function computeBridgePillars(
       ));
     }
   }
+  }
+
+  // Fechar pequenas lacunas (<= 4 frames) entre trechos de viaduto adjacentes (ex: duas pistas inferiores próximas)
+  const maxGapFill = 4;
+  for (let i = 0; i < N; i++) {
+    if (!overpassMask[i]) continue;
+    for (let g = 1; g <= maxGapFill + 1; g++) {
+      const endIdx = isClosed ? (i + g) % N : i + g;
+      if (!isClosed && endIdx >= N) break;
+      if (overpassMask[endIdx]) {
+        if (g >= 2) {
+          let allElevated = true;
+          for (let k = 1; k < g; k++) {
+            const midIdx = isClosed ? (i + k) % N : i + k;
+            if (frames[midIdx].pos.y <= groundY + 1.2) {
+              allElevated = false;
+              break;
+            }
+          }
+          if (allElevated) {
+            for (let k = 1; k < g; k++) {
+              const midIdx = isClosed ? (i + k) % N : i + k;
+              overpassMask[midIdx] = true;
+            }
+          }
+        }
+        break;
+      }
+    }
   }
 
   // 5. Pilares automáticos ao longo da estrada elevada (APENAS quando taludes verdes estão desligados)

@@ -747,7 +747,7 @@ export function buildUnifiedRoadNetwork(
 
     if (fCurr.isOverpass !== fNext.isOverpass) {
       const fCut = fCurr.isOverpass ? fNext : fCurr;
-      const extW = fCut.halfWidth + 1.5;
+      const extW = fCut.halfWidth + 2.5;
       bridgeCutLines.push({
         lx: fCut.pos.x + fCut.side.x * extW,
         lz: fCut.pos.z + fCut.side.z * extW,
@@ -922,7 +922,7 @@ export function buildUnifiedRoadNetwork(
     const minZ = Math.min(s.az, s.bz);
     const maxZ = Math.max(s.az, s.bz);
     const roadPad = Math.max(s.hwA, s.hwB) + 14;
-    const outerPad = Math.max(s.outerRadiusA, s.outerRadiusB) + 6;
+    const outerPad = Math.max(s.outerRadiusA, s.outerRadiusB) + 10;
     insertSegIntoGrid(roadGrid, sIdx, minX, maxX, minZ, maxZ, roadPad);
     insertSegIntoGrid(outerGrid, sIdx, minX, maxX, minZ, maxZ, outerPad);
   }
@@ -1316,10 +1316,10 @@ export function buildUnifiedRoadNetwork(
               const cLen = Math.hypot(cx, cz) || 1;
               const parallel = Math.abs((ex * cx + ez * cz) / (eLen * cLen));
               if (
-                parallel > 0.65 &&
-                distToSeg2D(mx, mz, c.lx, c.lz, c.rx, c.rz) < 2.2 &&
-                distToSeg2D(pA.x, pA.z, c.lx, c.lz, c.rx, c.rz) < 2.5 &&
-                distToSeg2D(pB.x, pB.z, c.lx, c.lz, c.rx, c.rz) < 2.5
+                parallel > 0.55 &&
+                distToSeg2D(mx, mz, c.lx, c.lz, c.rx, c.rz) < 2.8 &&
+                distToSeg2D(pA.x, pA.z, c.lx, c.lz, c.rx, c.rz) < 3.2 &&
+                distToSeg2D(pB.x, pB.z, c.lx, c.lz, c.rx, c.rz) < 3.2
               ) {
                 return true;
               }
@@ -1492,7 +1492,7 @@ export function buildUnifiedRoadNetwork(
               const gs = groundSegs[cands[k]];
               const segAvgY = (gs.ay + gs.by) * 0.5;
               if (onlyLower && segAvgY >= refY - 0.5) continue;
-              const maxR = Math.max(gs.outerRadiusA, gs.outerRadiusB) + 3.0;
+              const maxR = Math.max(gs.outerRadiusA, gs.outerRadiusB) + (onlyLower ? 4.5 : 3.2);
               const origR = maxR + 1.5;
               // Never treat the road segment that origin (wOut) itself sits on as an obstacle!
               if (!onlyLower && distSqToSeg2D(originX, originZ, gs.ax, gs.az, gs.bx, gs.bz) < origR * origR) {
@@ -1505,20 +1505,64 @@ export function buildUnifiedRoadNetwork(
             return false;
           };
 
+          const isPointOverLowerRoad = (p: THREE.Vector3, refY: number): boolean =>
+            hitsOtherRoad(p.x, p.z, p.x, p.z, refY, true);
+
+          const isCutInterior: boolean[] = new Array(R).fill(false);
+          const isCutCorner: boolean[] = new Array(R).fill(false);
+          for (let i = 0; i < R; i++) {
+            const prevEdgeSkip = skipEdge[(i - 1 + R) % R];
+            const currEdgeSkip = skipEdge[i];
+            isCutInterior[i] = prevEdgeSkip && currEdgeSkip;
+            isCutCorner[i] = prevEdgeSkip !== currEdgeSkip;
+          }
+
           for (let i = 0; i < cleanWallInner.length; i++) {
             const wp = cleanWallInner[i];
             const nLen = normals[i].length() || 1;
-            const ux = normals[i].x / nLen;
-            const uz = normals[i].y / nLen;
+            let ux = normals[i].x / nLen;
+            let uz = normals[i].y / nLen;
             const hAbove = Math.max(0, wp.y - groundY);
             const wW = sampled[i].zone.wWall || wallWidth;
 
-            const wOut = new THREE.Vector3(wp.x + ux * wW, wp.y - 0.15, wp.z + uz * wW);
+            let wOut: THREE.Vector3;
+            if (isCutCorner[i]) {
+              // Align cut-corner outward normal strictly with the adjacent non-skip side edge
+              // so the embankment stays flush with the transverse bridge cut instead of jutting under the deck.
+              const prevIdx = (i - 1 + R) % R;
+              const nextIdx = (i + 1) % R;
+              const pA = skipEdge[i] ? ring3D[prevIdx] : ring3D[i];
+              const pB = skipEdge[i] ? ring3D[i] : ring3D[nextIdx];
+              const ex = pB.x - pA.x;
+              const ez = pB.z - pA.z;
+              const eLen = Math.hypot(ex, ez);
+              if (eLen > 1e-4) {
+                let cx = -ez / eLen;
+                let cz = ex / eLen;
+                if (cx * ux + cz * uz < 0) {
+                  cx = -cx;
+                  cz = -cz;
+                }
+                ux = cx;
+                uz = cz;
+              }
+              const rPt = ring3D[i];
+              const totalOff = d6[i] + wW;
+              wOut = new THREE.Vector3(rPt.x + ux * totalOff, wp.y - 0.15, rPt.z + uz * totalOff);
+            } else {
+              wOut = new THREE.Vector3(wp.x + ux * wW, wp.y - 0.15, wp.z + uz * wW);
+            }
             rawWallOuter.push(wOut);
 
-            // If the wall outer edge itself is over/near a lower road, suppress embankment completely!
-            const overLowerRoad = hAbove > 0.22 && hitsOtherRoad(wOut.x, wOut.z, wOut.x, wOut.z, wp.y, true);
-            if (hAbove <= 0.22 || overLowerRoad) {
+            const rPt = ring3D[i];
+            const midPt = new THREE.Vector3((rPt.x + wOut.x) * 0.5, wp.y, (rPt.z + wOut.z) * 0.5);
+            // If any point across the shoulder sits over/near a lower road, suppress embankment completely!
+            const overLowerRoad =
+              hAbove > 0.22 &&
+              (isPointOverLowerRoad(rPt, wp.y) ||
+                isPointOverLowerRoad(midPt, wp.y) ||
+                isPointOverLowerRoad(wOut, wp.y));
+            if (hAbove <= 0.22 || isCutInterior[i] || overLowerRoad) {
               hasRelief.push(false);
               rawFootPts.push(new THREE.Vector3(wOut.x, groundY - 0.25, wOut.z));
               continue;
@@ -1550,15 +1594,57 @@ export function buildUnifiedRoadNetwork(
             embankmentVerts.push(topP.x, topP.y, topP.z);
             embankmentVerts.push(botP.x, botP.y, botP.z);
           }
+
+          const emitShoulderReturnCap = (k: number) => {
+            const innerP = ring3D[k];
+            const outTop = rawWallOuter[k];
+            const outBot = cleanFootPts[k];
+            const midP = new THREE.Vector3((innerP.x + outTop.x) * 0.5, innerP.y, (innerP.z + outTop.z) * 0.5);
+            if (
+              isPointOverLowerRoad(innerP, innerP.y) ||
+              isPointOverLowerRoad(outTop, innerP.y) ||
+              isPointOverLowerRoad(outBot, innerP.y) ||
+              isPointOverLowerRoad(midP, innerP.y)
+            ) {
+              return;
+            }
+            const kTop = embBase + k * 2;
+            const innerAnchorBase = embankmentVerts.length / 3;
+            embankmentVerts.push(innerP.x, innerP.y - 0.15, innerP.z);
+            embankmentVerts.push(innerP.x, groundY - 0.25, innerP.z);
+            embankmentIndices.push(kTop, kTop + 1, innerAnchorBase + 1);
+            embankmentIndices.push(kTop, innerAnchorBase + 1, innerAnchorBase);
+          };
+
           for (let i = 0; i < rawWallOuter.length; i++) {
             const nextIdx = (i + 1) % rawWallOuter.length;
             const b0 = embBase + i * 2;
             const bn0 = embBase + nextIdx * 2;
             if (skipEdge[i]) {
-              // Close transverse bridge abutment wall so looking under bridges never shows hollow interior
-              if (Math.max(rawWallOuter[i].y, rawWallOuter[nextIdx].y) > groundY + 0.35) {
-                embankmentIndices.push(b0, b0 + 1, bn0 + 1);
-                embankmentIndices.push(b0, bn0 + 1, bn0);
+              // Close transverse bridge abutment wall flush along ring3D (never using forward-offset rawWallOuter
+              // and never dropping onto a lower road).
+              const rA = ring3D[i];
+              const rB = ring3D[nextIdx];
+              const maxCutY = Math.max(rA.y, rB.y);
+              if (maxCutY > groundY + 0.45) {
+                const rMid = new THREE.Vector3((rA.x + rB.x) * 0.5, maxCutY, (rA.z + rB.z) * 0.5);
+                if (
+                  !isPointOverLowerRoad(rA, rA.y) &&
+                  !isPointOverLowerRoad(rB, rB.y) &&
+                  !isPointOverLowerRoad(rMid, maxCutY)
+                ) {
+                  const abBase = embankmentVerts.length / 3;
+                  embankmentVerts.push(rA.x, rA.y - 0.15, rA.z);
+                  embankmentVerts.push(rA.x, groundY - 0.25, rA.z);
+                  embankmentVerts.push(rB.x, rB.y - 0.15, rB.z);
+                  embankmentVerts.push(rB.x, groundY - 0.25, rB.z);
+                  embankmentIndices.push(abBase, abBase + 1, abBase + 3);
+                  embankmentIndices.push(abBase, abBase + 3, abBase + 2);
+                }
+              }
+              if (ring3D.length === rawWallOuter.length) {
+                if (isCutCorner[i] && hasRelief[i]) emitShoulderReturnCap(i);
+                if (isCutCorner[nextIdx] && hasRelief[nextIdx]) emitShoulderReturnCap(nextIdx);
               }
               continue;
             }
@@ -1568,13 +1654,9 @@ export function buildUnifiedRoadNetwork(
             } else if (hasRelief[i] !== hasRelief[nextIdx] && ring3D.length === rawWallOuter.length) {
               // Vertical side-transition return cap from outer wall/foot to inner road edge
               const k = hasRelief[i] ? i : nextIdx;
-              const kTop = embBase + k * 2;
-              const innerAnchorBase = embankmentVerts.length / 3;
-              const innerP = ring3D[k];
-              embankmentVerts.push(innerP.x, innerP.y - 0.15, innerP.z);
-              embankmentVerts.push(innerP.x, groundY - 0.25, innerP.z);
-              embankmentIndices.push(kTop, kTop + 1, innerAnchorBase + 1);
-              embankmentIndices.push(kTop, innerAnchorBase + 1, innerAnchorBase);
+              if (!isCutInterior[k]) {
+                emitShoulderReturnCap(k);
+              }
             }
           }
         };
