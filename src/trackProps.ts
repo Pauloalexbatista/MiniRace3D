@@ -693,6 +693,91 @@ export function makeAsphaltGrainTexture(): THREE.DataTexture {
   return tex;
 }
 
+export function makeAsphaltNormalAndRoughnessTextures(): {
+  normalTex: THREE.DataTexture;
+  roughnessTex: THREE.DataTexture;
+} {
+  const size = 256;
+  const heights = new Float32Array(size * size);
+  let seed = 7331;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const coarse =
+        Math.sin(x * 0.147 + y * 0.098) * 0.18 +
+        Math.cos(x * 0.074 - y * 0.172) * 0.14;
+      const micro = (nextRand() - 0.5) * 0.68;
+      heights[y * size + x] = 0.5 + coarse + micro;
+    }
+  }
+
+  const normData = new Uint8Array(size * size * 4);
+  const roughData = new Uint8Array(size * size * 4);
+  const strength = 1.6;
+  const sampleH = (x: number, y: number) =>
+    heights[((y + size) % size) * size + ((x + size) % size)];
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const tl = sampleH(x - 1, y - 1);
+      const t = sampleH(x, y - 1);
+      const tr = sampleH(x + 1, y - 1);
+      const l = sampleH(x - 1, y);
+      const r = sampleH(x + 1, y);
+      const bl = sampleH(x - 1, y + 1);
+      const b = sampleH(x, y + 1);
+      const br = sampleH(x + 1, y + 1);
+
+      const dX = (tr + 2 * r + br) - (tl + 2 * l + bl);
+      const dY = (bl + 2 * b + br) - (tl + 2 * t + tr);
+      let nx = -dX * strength;
+      let ny = -dY * strength;
+      let nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+      nx *= invLen;
+      ny *= invLen;
+      nz *= invLen;
+
+      const idx = (y * size + x) * 4;
+      normData[idx] = Math.round((nx * 0.5 + 0.5) * 255);
+      normData[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normData[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      normData[idx + 3] = 255;
+
+      // Roughness variation (0.68 .. 0.88): smoother micro-peaks catch sunset/night highlights
+      const h = heights[y * size + x];
+      const roughVal = Math.max(174, Math.min(226, Math.round(200 + (0.5 - h) * 52)));
+      roughData[idx] = roughVal;
+      roughData[idx + 1] = roughVal;
+      roughData[idx + 2] = roughVal;
+      roughData[idx + 3] = 255;
+    }
+  }
+
+  const normalTex = new THREE.DataTexture(normData, size, size, THREE.RGBAFormat);
+  normalTex.wrapS = THREE.RepeatWrapping;
+  normalTex.wrapT = THREE.RepeatWrapping;
+  normalTex.magFilter = THREE.LinearFilter;
+  normalTex.minFilter = THREE.LinearMipmapLinearFilter;
+  normalTex.generateMipmaps = true;
+  normalTex.anisotropy = 8;
+  normalTex.needsUpdate = true;
+
+  const roughnessTex = new THREE.DataTexture(roughData, size, size, THREE.RGBAFormat);
+  roughnessTex.wrapS = THREE.RepeatWrapping;
+  roughnessTex.wrapT = THREE.RepeatWrapping;
+  roughnessTex.magFilter = THREE.LinearFilter;
+  roughnessTex.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessTex.generateMipmaps = true;
+  roughnessTex.anisotropy = 8;
+  roughnessTex.needsUpdate = true;
+
+  return { normalTex, roughnessTex };
+}
+
 export function makeCurbStripeTexture(): THREE.DataTexture {
   const w = 64;
   const h = 128;

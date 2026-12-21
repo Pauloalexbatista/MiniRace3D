@@ -249,11 +249,30 @@ function buildWaterNormalTexture(): THREE.DataTexture {
 
 export function evalRawMountainY(p: SceneryPatch, frac: number, ang: number, groundY: number): number {
   const u = 1 - frac;
+  const intensity = p.intensity || 1.2;
+  if (p.type === 'hill') {
+    const roll =
+      1 +
+      0.12 * Math.sin(ang * 2 + p.seed) * frac +
+      0.08 * Math.cos(ang * 3 - p.seed * 1.3) * frac;
+    const peakH = p.radius * 0.24 * intensity;
+    const bell = Math.pow(u * u * (3 - 2 * u), 0.92);
+    return groundY - 0.15 + peakH * bell * roll;
+  }
+  if (p.type === 'rock') {
+    const crag =
+      1 +
+      0.22 * Math.sin(ang * 4 + p.seed) * frac +
+      0.15 * Math.cos(ang * 7 - p.seed * 1.9) * frac +
+      0.08 * Math.sin(ang * 11 + p.seed * 0.7) * frac;
+    const peakH = p.radius * 0.38 * intensity;
+    const terrace = 0.94 + 0.06 * Math.sin(u * Math.PI * 3);
+    return groundY - 0.15 + peakH * (u * u * (3 - 2 * u)) * crag * terrace;
+  }
   const ridge =
     1 +
     0.18 * Math.sin(ang * 3 + p.seed) * frac +
     0.12 * Math.cos(ang * 5 - p.seed * 1.7) * frac;
-  const intensity = p.intensity || 1.2;
   const peakH = (p.type === 'mountain' ? p.radius * 0.46 : p.radius * 0.16) * intensity;
   return groundY - 0.15 + peakH * (u * u * (3 - 2 * u)) * ridge;
 }
@@ -327,13 +346,13 @@ export function computeSceneryData(
         nearestIsTunnel = Boolean(g.isTunnel);
       }
 
-      if (margin < 24.5) {
+      if (margin < 22.0) {
         if (g.isTunnel && sampleRawY !== undefined && sampleRawY >= segY + TUNNEL_MOUNTAIN_CLEARANCE) {
           return;
         }
-        const blend = Math.max(0, Math.min(1, (margin - 4.5) / 20.0));
+        const blend = Math.max(0, Math.min(1, (margin - 2.0) / 20.0));
         const smooth = blend * blend * (3 - 2 * blend);
-        const capUnderRoad = segY > groundY + 2.2 ? segY - 1.2 : groundY - 0.5;
+        const capUnderRoad = segY > groundY + 2.2 ? segY - 1.4 : groundY - 0.55;
         const limitY = capUnderRoad + smooth * 140 * blend;
         if (limitY < maxAllowedMountainY) {
           maxAllowedMountainY = limitY;
@@ -400,7 +419,9 @@ export function computeSceneryData(
     return minGroundRoadMargin;
   };
 
-  const mountainMeshes: THREE.BufferGeometry[] = [];
+  const mtnMergedVerts: number[] = [];
+  const mtnMergedCols: number[] = [];
+  const mtnMergedIndices: number[] = [];
   const terrainGrids: TerrainMeshGrid[] = [];
   const pineTrees: TreeInstance[] = [];
   const leafTrees: TreeInstance[] = [];
@@ -429,17 +450,23 @@ export function computeSceneryData(
     outX: number;
     outZ: number;
   }> = [];
-  const desertRocks: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number; isCactus: boolean }[] = [];
+  const desertRocks: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number; isCactus: boolean; color?: string }[] = [];
 
   const cFoothill = new THREE.Color('#15803d');
   const cRock = new THREE.Color('#57534e');
   const cSnow = new THREE.Color('#f8fafc');
   const cSandDune = new THREE.Color('#d97706');
   const cRedMesa = new THREE.Color('#9a3412');
+  const cHillBase = new THREE.Color('#15803d');
+  const cHillMid = new THREE.Color('#22a04c');
+  const cHillCrown = new THREE.Color('#65a30d');
+  const cRockBase = new THREE.Color('#44403c');
+  const cRockMid = new THREE.Color('#64605c');
+  const cRockPeak = new THREE.Color('#94a3b8');
 
-  // 2. Build all Mountain & Desert Dune meshes FIRST, capturing their exact polar vertex heights and active triangles
+  // 2. Build all Mountain, Hill, Rock & Desert Dune meshes FIRST, capturing their exact polar vertex heights and active triangles
   for (const p of patches) {
-    if (p.type !== 'mountain' && p.type !== 'desert') continue;
+    if (p.type !== 'mountain' && p.type !== 'desert' && p.type !== 'hill' && p.type !== 'rock') continue;
 
     const rings = 24;
     const segs = 48;
@@ -469,6 +496,20 @@ export function computeSceneryData(
         if (p.type === 'desert') {
           const tRock = Math.min(1, hAbove / 14);
           col.lerpColors(cSandDune, cRedMesa, tRock);
+        } else if (p.type === 'hill') {
+          if (hAbove < 8) {
+            col.lerpColors(cHillBase, cHillMid, hAbove / 8);
+          } else {
+            col.lerpColors(cHillMid, cHillCrown, Math.min(1, (hAbove - 8) / 12));
+          }
+        } else if (p.type === 'rock') {
+          if (hAbove < 10) {
+            col.lerpColors(cRockBase, cRockMid, hAbove / 10);
+          } else {
+            col.lerpColors(cRockMid, cRockPeak, Math.min(1, (hAbove - 10) / 18));
+          }
+          const shade = 0.92 + 0.14 * Math.sin(ang * 7 + p.seed);
+          col.multiplyScalar(shade);
         } else {
           if (hAbove < 10) {
             col.lerpColors(cFoothill, cRock, hAbove / 10);
@@ -492,28 +533,39 @@ export function computeSceneryData(
       const x0 = verts[i0 * 3], z0 = verts[i0 * 3 + 2];
       const x1 = verts[i1 * 3], z1 = verts[i1 * 3 + 2];
       const x2 = verts[i2 * 3], z2 = verts[i2 * 3 + 2];
-      const samples: [number, number, number][] = [
+      const maxTriY = Math.max(y0, y1, y2);
+
+      // Tunnel opening check (carve bore interior while preserving mountain roof above)
+      const midSamples: [number, number, number][] = [
         [(x0 + x1 + x2) / 3, (y0 + y1 + y2) / 3, (z0 + z1 + z2) / 3],
         [(x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5],
         [(x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5],
         [(x2 + x0) * 0.5, (y2 + y0) * 0.5, (z2 + z0) * 0.5],
       ];
-      for (const [sx, sy, sz] of samples) {
-        const { minMargin, nearestRoadY, nearestIsTunnel, maxAllowedMountainY } = queryRoadClearance(sx, sz, false, sy);
-        if (minMargin < 1.0) {
-          if (nearestIsTunnel) {
-            if (sy > nearestRoadY - 0.8 && sy < nearestRoadY + TUNNEL_ARCH_HEIGHT + 0.4) {
-              return true;
-            }
-          } else if (nearestRoadY <= groundY + 2.2) {
-            return true;
-          }
-        }
-        if (minMargin < 0 && sy > maxAllowedMountainY + 0.1) {
+      for (const [sx, sy, sz] of midSamples) {
+        const { minMargin, nearestRoadY, nearestIsTunnel } = queryRoadClearance(sx, sz, false, sy);
+        if (nearestIsTunnel && minMargin < 1.1 && sy > nearestRoadY - 0.8 && sy < nearestRoadY + TUNNEL_ARCH_HEIGHT + 0.35) {
           return true;
         }
       }
+
+      // Ground-level road cutout: only skip triangles completely flat inside the road footprint
+      if (maxTriY <= groundY + 0.35) {
+        const v0In = queryRoadClearance(x0, z0, false, y0).minMargin < 0.6;
+        const v1In = queryRoadClearance(x1, z1, false, y1).minMargin < 0.6;
+        const v2In = queryRoadClearance(x2, z2, false, y2).minMargin < 0.6;
+        if (v0In && v1In && v2In) return true;
+      }
       return false;
+    };
+
+    const emittedEdges = new Map<number, [number, number]>();
+    const edgeKey = (u: number, v: number) => u * 65536 + v;
+    const recordTri = (a: number, b: number, c: number) => {
+      indices.push(a, b, c);
+      emittedEdges.set(edgeKey(a, b), [a, b]);
+      emittedEdges.set(edgeKey(b, c), [b, c]);
+      emittedEdges.set(edgeKey(c, a), [c, a]);
     };
 
     for (let r = 0; r < rings; r++) {
@@ -523,26 +575,61 @@ export function computeSceneryData(
         const c = (r + 1) * stride + (s + 1);
         const d = r * stride + (s + 1);
         const cellIdx = (r * segs + s) * 2;
-        if (!shouldSkipTri(a, b, d)) {
-          indices.push(a, b, d);
+        // Upward-facing (+Y) winding for proper FrontSide lighting & cliff-skirt normals
+        if (!shouldSkipTri(a, d, b)) {
+          recordTri(a, d, b);
           triValid[cellIdx] = 1;
         }
-        if (!shouldSkipTri(b, c, d)) {
-          indices.push(b, c, d);
+        if (!shouldSkipTri(b, d, c)) {
+          recordTri(b, d, c);
           triValid[cellIdx + 1] = 1;
         }
       }
     }
 
+    // Seal every open boundary edge (tunnel mouths, road cuts, mountain rims) with solid vertical cliff skirts
     if (indices.length > 0) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      geo.setIndex(indices);
-      geo.computeVertexNormals();
-      mountainMeshes.push(geo);
+      const skirtBotY = groundY - 1.4;
+      const baseVertexCount = verts.length / 3;
+      const origVerts = verts.slice();
+      const origCols = colors.slice();
+      void baseVertexCount;
+      for (const [key, [u, v]] of emittedEdges) {
+        if (emittedEdges.has(edgeKey(v, u))) continue;
+        const yu = origVerts[u * 3 + 1];
+        const yv = origVerts[v * 3 + 1];
+        if (Math.max(yu, yv) <= groundY + 0.08) continue;
+
+        const uBot = verts.length / 3;
+        verts.push(origVerts[u * 3], skirtBotY, origVerts[u * 3 + 2]);
+        colors.push(origCols[u * 3] * 0.72, origCols[u * 3 + 1] * 0.72, origCols[u * 3 + 2] * 0.72);
+
+        const vBot = verts.length / 3;
+        verts.push(origVerts[v * 3], skirtBotY, origVerts[v * 3 + 2]);
+        colors.push(origCols[v * 3] * 0.72, origCols[v * 3 + 1] * 0.72, origCols[v * 3 + 2] * 0.72);
+
+        // Outward-facing quad sealing the boundary down into the ground
+        indices.push(u, uBot, v);
+        indices.push(v, uBot, vBot);
+        void key;
+      }
+
+      const mergeBase = mtnMergedVerts.length / 3;
+      for (let i = 0; i < verts.length; i++) mtnMergedVerts.push(verts[i]);
+      for (let i = 0; i < colors.length; i++) mtnMergedCols.push(colors[i]);
+      for (let i = 0; i < indices.length; i++) mtnMergedIndices.push(mergeBase + indices[i]);
       terrainGrids.push({ patch: p, rings, segs, heights, triValid });
     }
+  }
+
+  let mergedMountainsGeo: THREE.BufferGeometry | null = null;
+  if (mtnMergedIndices.length > 0) {
+    mergedMountainsGeo = new THREE.BufferGeometry();
+    mergedMountainsGeo.setAttribute('position', new THREE.Float32BufferAttribute(mtnMergedVerts, 3));
+    mergedMountainsGeo.setAttribute('color', new THREE.Float32BufferAttribute(mtnMergedCols, 3));
+    mergedMountainsGeo.setIndex(mtnMergedIndices);
+    mergedMountainsGeo.computeVertexNormals();
+    mergedMountainsGeo.computeBoundingSphere();
   }
 
   // Exact barycentric height on the rendered mountain/desert mesh triangles (never hovers or sinks!)
@@ -946,6 +1033,8 @@ export function computeSceneryData(
   }
 
   // 3. Place Forests, Cities, Grandstands, and Desert Props on top of the exact terrain surface
+  const MAX_TOTAL_TREES = 1800;
+  const MAX_BUILDINGS = 140;
   const treeOccupied = new Set<number>();
 
   for (const p of patches) {
@@ -956,6 +1045,7 @@ export function computeSceneryData(
       const count = Math.round((p.radius / 11) * (p.radius / 11) * 0.45 * intensity);
       const treeColors = ['#14532d', '#166534', '#15803d', '#065f46', '#3f6212'];
       for (let i = 0; i < count; i++) {
+        if (pineTrees.length + leafTrees.length >= MAX_TOTAL_TREES) break;
         const r = Math.sqrt(rand()) * (p.radius - 4);
         const ang = rand() * Math.PI * 2;
         const tx = p.x + Math.cos(ang) * r;
@@ -987,6 +1077,7 @@ export function computeSceneryData(
       const bColors = ['#cbd5e1', '#94a3b8', '#64748b', '#475569', '#e2e8f0'];
       const accents = ['#38bdf8', '#f59e0b', '#e11d48', '#818cf8'];
       for (let i = 0; i < count; i++) {
+        if (buildings.length >= MAX_BUILDINGS) break;
         const r = Math.sqrt(rand()) * (p.radius - 10);
         const ang = rand() * Math.PI * 2;
         const bx = p.x + Math.cos(ang) * r;
@@ -1148,6 +1239,31 @@ export function computeSceneryData(
           sz: isCactus ? 0.8 + rand() * 0.6 : 2.5 + rand() * 4.5,
           rotY: rand() * Math.PI * 2,
           isCactus,
+        });
+      }
+    }
+
+    if (p.type === 'rock') {
+      const count = Math.round((p.radius / 18) * (p.radius / 18) * 0.45 * intensity);
+      for (let i = 0; i < count; i++) {
+        const r = Math.sqrt(rand()) * (p.radius - 5);
+        const ang = rand() * Math.PI * 2;
+        const rx = p.x + Math.cos(ang) * r;
+        const rz = p.z + Math.sin(ang) * r;
+        const { minMargin } = queryRoadClearance(rx, rz);
+        if (minMargin < 6.5) continue;
+        const { y: ry, onMountain } = getTerrainSurfaceAt(rx, rz);
+        if (isPointSubmerged(rx, rz, ry)) continue;
+        desertRocks.push({
+          x: rx,
+          y: onMountain ? ry - 0.45 : ry,
+          z: rz,
+          sx: 2.2 + rand() * 4.8,
+          sy: (1.6 + rand() * 4.0) * intensity,
+          sz: 2.2 + rand() * 4.8,
+          rotY: rand() * Math.PI * 2,
+          isCactus: false,
+          color: rand() > 0.5 ? '#64748b' : '#57534e',
         });
       }
     }
@@ -1317,7 +1433,7 @@ export function computeSceneryData(
       pVec.set(r.x, r.y + r.sy * 0.35, r.z);
       sVec.set(r.sx, r.sy, r.sz);
       m4.compose(pVec, qRot, sVec);
-      appendTransformedGeo(rockBase, m4, '#b45309', rockVerts, rockNorms, rockCols, rockIdx);
+      appendTransformedGeo(rockBase, m4, r.color || '#b45309', rockVerts, rockNorms, rockCols, rockIdx);
     }
   }
   rockBase.dispose();
@@ -1325,7 +1441,7 @@ export function computeSceneryData(
   const rocksGeo = finalizeMergedGeo(rockVerts, rockNorms, rockCols, rockIdx);
 
   return {
-    mountainMeshes,
+    mergedMountainsGeo,
     terrainGrids,
     waterSurfaceGeo,
     waterShoreGeo,
@@ -1367,7 +1483,7 @@ export const Scenery3D: React.FC<Scenery3DProps> = React.memo(({
 
   useEffect(() => {
     return () => {
-      builtScenery.mountainMeshes.forEach((g) => g.dispose());
+      builtScenery.mergedMountainsGeo?.dispose();
       builtScenery.waterSurfaceGeo?.dispose();
       builtScenery.waterShoreGeo?.dispose();
       builtScenery.buildingsGeo?.dispose();
@@ -1484,7 +1600,11 @@ export const Scenery3D: React.FC<Scenery3DProps> = React.memo(({
 
   const cursorColor =
     activeSpray === 'mountain'
-      ? '#a8a29e'
+      ? '#e2e8f0'
+      : activeSpray === 'hill'
+      ? '#4ade80'
+      : activeSpray === 'rock'
+      ? '#78716c'
       : activeSpray === 'forest'
       ? '#22c55e'
       : activeSpray === 'city'
@@ -1501,12 +1621,12 @@ export const Scenery3D: React.FC<Scenery3DProps> = React.memo(({
 
   return (
     <group>
-      {/* 1. 3D Mountains & Sand Dunes */}
-      {builtScenery.mountainMeshes.map((geo, idx) => (
-        <mesh key={`mtn_${idx}`} geometry={geo} receiveShadow>
-          <meshStandardMaterial vertexColors roughness={0.92} metalness={0.04} side={THREE.DoubleSide} />
+      {/* 1. 3D Mountains & Sand Dunes (Merged into 1 FrontSide draw call with sealed cliff skirts) */}
+      {builtScenery.mergedMountainsGeo && (
+        <mesh geometry={builtScenery.mergedMountainsGeo} receiveShadow>
+          <meshStandardMaterial vertexColors roughness={0.92} metalness={0.04} side={THREE.FrontSide} />
         </mesh>
-      ))}
+      )}
 
       {/* 1.5. 3D Water Shorelines & Animated Water Surface (Lakes, Rivers, Bays, Seas) */}
       {builtScenery.waterShoreGeo && (
@@ -1566,7 +1686,7 @@ export const Scenery3D: React.FC<Scenery3DProps> = React.memo(({
 
       {/* 3. 3D City Buildings & Towers (Merged into 2 draw calls) */}
       {builtScenery.buildingsGeo && (
-        <mesh geometry={builtScenery.buildingsGeo} castShadow receiveShadow>
+        <mesh geometry={builtScenery.buildingsGeo} receiveShadow>
           <meshStandardMaterial vertexColors roughness={0.45} metalness={0.25} />
         </mesh>
       )}

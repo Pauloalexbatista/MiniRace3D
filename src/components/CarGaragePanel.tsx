@@ -5,7 +5,7 @@ import { CAR_CLASS_DEFAULTS, CarTuning } from './RapierCarController';
 
 const VALID_CAR_CLASSES: CarClass[] = ['f1', 'fe', 'gt', 'rally', 'drift'];
 
-interface SliderSpec {
+export interface SliderSpec {
   key: Exclude<keyof CarTuning, 'primaryColor' | 'secondaryColor'>;
   label: string;
   pctRange: number;
@@ -14,7 +14,7 @@ interface SliderSpec {
   decimals: number;
 }
 
-const SLIDER_SPECS: SliderSpec[] = [
+export const SLIDER_SPECS: SliderSpec[] = [
   { key: 'maxSpeedKmh', label: 'Velocidade Máx.', pctRange: 0.10, step: 5, unit: 'km/h', decimals: 0 },
   { key: 'accelForce', label: 'Aceleração', pctRange: 0.12, step: 1, unit: '', decimals: 0 },
   { key: 'brakeForce', label: 'Travagem', pctRange: 0.18, step: 0.05, unit: 'x', decimals: 2 },
@@ -134,7 +134,7 @@ export const CarGaragePanel: React.FC<CarGaragePanelProps> = ({
     },
     {
       label: 'Aderência',
-      pct: Math.min(100, Math.max(4, Math.round((activeTuning.lateralGrip / 20) * 100))),
+      pct: Math.min(100, Math.max(4, Math.round((activeTuning.lateralGrip / 24) * 100))),
       display: `${activeTuning.lateralGrip.toFixed(1)}`,
       color: '#34d399',
     },

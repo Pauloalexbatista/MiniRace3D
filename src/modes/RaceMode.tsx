@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
 import { OrbitControls } from '@react-three/drei';
 import { Physics, RigidBody, CuboidCollider } from '@react-three/rapier';
 import {
@@ -80,7 +81,7 @@ import {
 import type { useRaceClient } from '../multiplayer/useRaceClient';
 
 const PROFILE_STORAGE_KEY = 'minirace3d_driver_profile';
-const TUNINGS_STORAGE_KEY = 'minirace3d_race_tunings';
+const TUNINGS_STORAGE_KEY = 'minirace3d_race_tunings_v2';
 const SAVED_CIRCUITS_STORAGE_KEY = 'minirace3d_saved_circuits';
 const VALID_CAR_CLASSES: CarClass[] = ['f1', 'fe', 'gt', 'rally', 'drift'];
 const EMPTY_PATCHES: SceneryPatch[] = [];
@@ -309,6 +310,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
   // Active 3D Race UI & Sync state
   const [cameraMode, setCameraMode] = useState<'chase' | 'cockpit' | 'orbit'>('chase');
   const [headlightsOn, setHeadlightsOn] = useState<boolean>(true);
+  const [showRacingLine, setShowRacingLine] = useState<boolean>(true);
   const [recoverTrigger, setRecoverTrigger] = useState<number>(0);
   const [racePhase, setRacePhase] = useState<'loading' | 'ready' | 'lights' | 'green' | 'racing' | 'finished'>('loading');
   const [lightsLit, setLightsLit] = useState<number>(0);
@@ -755,6 +757,7 @@ export const RaceMode: React.FC<RaceModeProps> = ({
 
   // Key 'C' camera switch, Key 'L' headlights toggle, Key 'T' in-race chat toggle
   const handleToggleHeadlights = useCallback(() => setHeadlightsOn((prev) => !prev), []);
+  const handleToggleRacingLine = useCallback(() => setShowRacingLine((prev) => !prev), []);
   const handleCycleCamera = useCallback(
     () => setCameraMode((prev) => (prev === 'chase' ? 'cockpit' : prev === 'cockpit' ? 'orbit' : 'chase')),
     []
@@ -772,6 +775,8 @@ export const RaceMode: React.FC<RaceModeProps> = ({
         handleCycleCamera();
       } else if (e.code === 'KeyL' && !e.repeat) {
         setHeadlightsOn((prev) => !prev);
+      } else if (e.code === 'KeyG' && !e.repeat) {
+        setShowRacingLine((prev) => !prev);
       } else if (isOnlineRacing && e.code === 'KeyT' && !e.repeat) {
         e.preventDefault();
         setInRaceChatOpen((prev) => !prev);
@@ -1667,10 +1672,21 @@ export const RaceMode: React.FC<RaceModeProps> = ({
           <Canvas
             shadows
             dpr={[1, 1.5]}
+            gl={{
+              antialias: true,
+              powerPreference: 'high-performance',
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.08,
+            }}
             camera={{ position: [0, 360, 480], fov: 50, near: 0.5, far: 10000 }}
             style={{ width: '100%', height: '100%' }}
           >
-            <Environment3D theme={activeEnvTheme} groundY={groundY} />
+            <Environment3D
+              theme={activeEnvTheme}
+              groundY={groundY}
+              showEditorGrid={false}
+              followTarget={true}
+            />
             <Scenery3D
               patches={activeRaceCircuit.sceneryPatches ?? EMPTY_PATCHES}
               spline={currentSpline}
@@ -1702,6 +1718,9 @@ export const RaceMode: React.FC<RaceModeProps> = ({
                 showElectricZones={activeCarCategory === 'fe' || myCarClass === 'fe' || activeCarCategory === 'open'}
                 theme={activeEnvTheme}
                 trackThemeId={(activeRaceCircuit.trackThemeId as any) || 'f1_modern'}
+                showRacingLine={showRacingLine}
+                racingLineCarClass={myCarClass}
+                racingLineSpeedPreset={activeSpeedPreset}
               />
 
               {/* Local Driver Physics Car */}
@@ -1826,6 +1845,8 @@ export const RaceMode: React.FC<RaceModeProps> = ({
           onResetCar={handleRecoverCar}
           headlightsOn={headlightsOn}
           onToggleHeadlights={handleToggleHeadlights}
+          showRacingLine={showRacingLine}
+          onToggleRacingLine={handleToggleRacingLine}
           totalLaps={activeTotalLaps}
           gridSlotNumber={myGridSlot + 1}
           waitingBannerText={waitingText}

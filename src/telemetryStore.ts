@@ -37,6 +37,8 @@ export interface TelemetryData {
   isCharging: boolean;
   isDrafting: boolean;
   cornerWarning: CornerWarningLevel;
+  drsAvailable: boolean;
+  drsActive: boolean;
 }
 
 export const DEFAULT_TELEMETRY: TelemetryData = {
@@ -72,6 +74,17 @@ export const DEFAULT_TELEMETRY: TelemetryData = {
   isCharging: false,
   isDrafting: false,
   cornerWarning: 'green',
+  drsAvailable: false,
+  drsActive: false,
+};
+
+export const liveCarMotion = {
+  x: 0,
+  y: 0,
+  z: 0,
+  trackS: 0,
+  speedMs: 0,
+  active: false,
 };
 
 let currentTelemetry: TelemetryData = { ...DEFAULT_TELEMETRY };

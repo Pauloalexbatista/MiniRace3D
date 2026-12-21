@@ -10,12 +10,17 @@ import { subscribeTelemetry, getTelemetry } from '../telemetryStore';
 import {
   buildTrackPropsData,
   makeAsphaltGrainTexture,
+  makeAsphaltNormalAndRoughnessTextures,
   makeCurbStripeTexture,
   makeWallPanelTexture,
   makeBrakingBoardTexture,
   makeChevronBoardTexture,
   makeGantryBannerTexture,
 } from '../trackProps';
+import { computeAiTrackProfile } from './AIRacerManager';
+import { DynamicRacingLine3D } from './DynamicRacingLine3D';
+import type { CarClass } from './Car3D';
+import type { SpeedPreset } from '../physics';
 import {
   TUNNEL_WALL_HEIGHT,
   TUNNEL_ARCH_HEIGHT,
@@ -477,6 +482,9 @@ interface Track3DProps {
   pitSpline?: SplineNode[];
   enablePhysics?: boolean;
   groundY?: number;
+  showRacingLine?: boolean;
+  racingLineCarClass?: CarClass;
+  racingLineSpeedPreset?: SpeedPreset;
 }
 
 export const Track3D: React.FC<Track3DProps> = React.memo(({
@@ -504,6 +512,9 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
   onMoveBranchNode,
   enablePhysics = false,
   groundY = -1,
+  showRacingLine = false,
+  racingLineCarClass = 'f1',
+  racingLineSpeedPreset = 'sport',
 }) => {
   const effectiveShowEdges = showOutlines ?? showEdges;
   const themeConfig = TRACK_THEMES[trackThemeId] || TRACK_THEMES.f1_modern || TRACK_THEMES['f1'];
@@ -586,6 +597,8 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
 
     const embankmentVerts: number[] = [];
     const embankmentIndices: number[] = [];
+    const bridgeDeckVerts: number[] = [];
+    const bridgeDeckIndices: number[] = [];
 
     const guardrailLeftVerts: number[] = [];
     const guardrailLeftColors: number[] = [];
@@ -1148,7 +1161,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
             }
           }
           if (maxSafe < 1.5 && f.pos.y > groundY + 2.0) {
-            return pWallOuter.clone().add(new THREE.Vector3(0, -0.8, 0));
+            maxSafe = Math.max(0.35, maxSafe);
           }
           return new THREE.Vector3(
             pWallOuter.x + outDirX * maxSafe,
@@ -1190,6 +1203,13 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       embankmentVerts.push(pEmbankL.x, pEmbankL.y, pEmbankL.z);
       embankmentVerts.push(pWallBaseOuterR.x, pWallBaseOuterR.y, pWallBaseOuterR.z);
       embankmentVerts.push(pEmbankR.x, pEmbankR.y, pEmbankR.z);
+
+      // Solid concrete bridge deck underside cross-section (0.82m slab thickness)
+      const deckThick = 0.82;
+      bridgeDeckVerts.push(pWallBaseOuterL.x, pWallBaseOuterL.y + 0.05, pWallBaseOuterL.z);
+      bridgeDeckVerts.push(pWallBaseOuterL.x, pWallBaseOuterL.y - deckThick, pWallBaseOuterL.z);
+      bridgeDeckVerts.push(pWallBaseOuterR.x, pWallBaseOuterR.y + 0.05, pWallBaseOuterR.z);
+      bridgeDeckVerts.push(pWallBaseOuterR.x, pWallBaseOuterR.y - deckThick, pWallBaseOuterR.z);
 
     }
 
@@ -1295,13 +1315,33 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       // Se um frame tem talude de terra e o outro entra no viaduto/ponte, geramos uma parede vertical transversal de fecho.
       if (!isBridgeOverpass[i] && isBridgeOverpass[nextIdx] && f.pos.y > groundY + 0.85) {
         // Encontro à entrada do viaduto: fechar corte transversal no frame i
-        // Lado esquerdo: pWallBaseOuterL(b0) -> pEmbankL(b0+1) descendo até ao chão
         embankmentIndices.push(b0, b0 + 1, b0 + 2);
         embankmentIndices.push(b0 + 2, b0 + 1, b0 + 3);
       } else if (isBridgeOverpass[i] && !isBridgeOverpass[nextIdx] && fNext.pos.y > groundY + 0.85) {
         // Encontro à saída do viaduto: fechar corte transversal no frame nextIdx
         embankmentIndices.push(bn0, bn0 + 2, bn0 + 1);
         embankmentIndices.push(bn0 + 2, bn0 + 3, bn0 + 1);
+      }
+
+      // Solid concrete bridge deck underside slab, side fascia girders, and end-caps
+      if (isBridgeSeg) {
+        // Bottom soffit quad
+        bridgeDeckIndices.push(b0 + 1, b0 + 3, bn0 + 1);
+        bridgeDeckIndices.push(b0 + 3, bn0 + 3, bn0 + 1);
+        // Left vertical concrete fascia girder
+        bridgeDeckIndices.push(b0, bn0, b0 + 1);
+        bridgeDeckIndices.push(b0 + 1, bn0, bn0 + 1);
+        // Right vertical concrete fascia girder
+        bridgeDeckIndices.push(b0 + 2, b0 + 3, bn0 + 2);
+        bridgeDeckIndices.push(b0 + 3, bn0 + 3, bn0 + 2);
+        // Transverse end-caps at bridge entry/exit transitions
+        if (!isBridgeOverpass[i] && isBridgeOverpass[nextIdx]) {
+          bridgeDeckIndices.push(b0, b0 + 1, b0 + 2);
+          bridgeDeckIndices.push(b0 + 2, b0 + 1, b0 + 3);
+        } else if (isBridgeOverpass[i] && !isBridgeOverpass[nextIdx]) {
+          bridgeDeckIndices.push(bn0, bn0 + 2, bn0 + 1);
+          bridgeDeckIndices.push(bn0 + 2, bn0 + 3, bn0 + 1);
+        }
       }
 
       const l0 = 4 * i;
@@ -1578,6 +1618,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
     const sandGeo = createGeo(sandVerts, sandIndices, sandColors);
     const gravelGeo = createGeo(gravelVerts, gravelIndices, gravelColors);
     const embankmentGeo = createGeo(embankmentVerts, embankmentIndices);
+    const bridgeDeckGeo = bridgeDeckIndices.length > 0 ? createGeo(bridgeDeckVerts, bridgeDeckIndices) : null;
     const guardrailLeftGeo = createGeo(guardrailLeftVerts, guardrailLeftIndices, guardrailLeftColors, guardrailLeftUvs);
     const guardrailRightGeo = createGeo(guardrailRightVerts, guardrailRightIndices, guardrailRightColors, guardrailRightUvs);
 
@@ -1621,6 +1662,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       sandGeo,
       gravelGeo,
       embankmentGeo,
+      bridgeDeckGeo,
       guardrailLeftGeo,
       guardrailRightGeo,
       pillarGeo,
@@ -2585,16 +2627,81 @@ function disposeGeometriesIn(obj: object | null | undefined) {
   useEffect(() => () => { finishLineTex.dispose(); }, [finishLineTex]);
   useEffect(() => () => { pitTimingLineGeo?.dispose(); }, [pitTimingLineGeo]);
 
-  const trackTextures = useMemo(() => ({
-    asphaltTex: makeAsphaltGrainTexture(),
-    curbTex: makeCurbStripeTexture(),
-    wallTex: makeWallPanelTexture(),
-    board50Tex: makeBrakingBoardTexture('50'),
-    board100Tex: makeBrakingBoardTexture('100'),
-    board150Tex: makeBrakingBoardTexture('150'),
-    chevronTex: makeChevronBoardTexture(),
-    gantryBannerTex: makeGantryBannerTexture(),
-  }), []);
+  const trackTextures = useMemo(() => {
+    const pbr = makeAsphaltNormalAndRoughnessTextures();
+    return {
+      asphaltTex: makeAsphaltGrainTexture(),
+      asphaltNormalTex: pbr.normalTex,
+      asphaltRoughnessTex: pbr.roughnessTex,
+      curbTex: makeCurbStripeTexture(),
+      wallTex: makeWallPanelTexture(),
+      board50Tex: makeBrakingBoardTexture('50'),
+      board100Tex: makeBrakingBoardTexture('100'),
+      board150Tex: makeBrakingBoardTexture('150'),
+      chevronTex: makeChevronBoardTexture(),
+      gantryBannerTex: makeGantryBannerTexture(),
+    };
+  }, []);
+
+  const asphaltNormalScale = useMemo(() => new THREE.Vector2(0.35, 0.35), []);
+
+  // Subtle rubbered-in racing groove ribbon darkened along braking & apex zones
+  const rubberGrooveGeo = useMemo(() => {
+    if (!spline || spline.length < 6) return null;
+    const sampler = buildSplineArcSampler(spline, isClosed);
+    const L = sampler.totalLen;
+    if (L < 35) return null;
+    const profile = computeAiTrackProfile(sampler, isClosed);
+    const nProf = profile.idealLaneFrac.length;
+    if (nProf < 2) return null;
+
+    const count = Math.min(720, Math.max(24, Math.floor(L / 4.5)));
+    const stepLen = L / (isClosed ? count : count - 1);
+    const vertRows = isClosed ? count + 1 : count;
+    const verts: number[] = [];
+    const cols: number[] = [];
+    const idxs: number[] = [];
+    const halfW = 1.6;
+
+    for (let i = 0; i < vertRows; i++) {
+      const s = isClosed ? i * stepLen : Math.min(L, i * stepLen);
+      const sp = sampler.sampleAt(s);
+      const pIdx = Math.min(nProf - 1, Math.floor((((s % L) + L) % L) / profile.step));
+      const laneFrac = profile.idealLaneFrac[pIdx] || 0;
+      const halfRoadW = (sp.width || 18) * 0.5;
+      const latOffset = laneFrac * Math.max(1.2, halfRoadW - 2.6);
+      const cx = sp.x + sp.lx * latOffset;
+      const cz = sp.z + sp.lz * latOffset;
+      const cy = sp.y + Math.abs(sp.bankSin) * halfRoadW - latOffset * sp.bankSin + 0.025;
+
+      // Darken slightly more in high-curvature corners/apexes
+      const k = Math.min(1, Math.abs(profile.signedKappa[pIdx] || 0) * 45);
+      const lum = 0.14 - k * 0.11;
+
+      verts.push(cx - sp.lx * halfW, cy + halfW * sp.bankSin, cz - sp.lz * halfW);
+      cols.push(lum, lum, lum + 0.01);
+      verts.push(cx + sp.lx * halfW, cy - halfW * sp.bankSin, cz + sp.lz * halfW);
+      cols.push(lum, lum, lum + 0.01);
+    }
+
+    const segs = isClosed ? count : count - 1;
+    for (let i = 0; i < segs; i++) {
+      const a = i * 2;
+      const b = (i + 1) * 2;
+      idxs.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    geo.setIndex(idxs);
+    geo.computeBoundingSphere();
+    return geo;
+  }, [spline, isClosed]);
+
+  useEffect(() => () => {
+    rubberGrooveGeo?.dispose();
+  }, [rubberGrooveGeo]);
 
   useEffect(() => () => {
     Object.values(trackTextures).forEach((t) => t.dispose());
@@ -2627,8 +2734,11 @@ function disposeGeometriesIn(obj: object | null | undefined) {
             <meshStandardMaterial
               color='#ffffff' vertexColors
               map={trackTextures.asphaltTex}
-              roughness={0.8}
-              metalness={theme === 'night' ? 0.2 : 0.05}
+              normalMap={trackTextures.asphaltNormalTex}
+              normalScale={asphaltNormalScale}
+              roughnessMap={trackTextures.asphaltRoughnessTex}
+              roughness={theme === 'night' ? 0.72 : theme === 'sunset' ? 0.78 : 0.86}
+              metalness={theme === 'night' ? 0.22 : theme === 'sunset' ? 0.12 : 0.06}
               polygonOffset
               polygonOffsetFactor={1}
               side={THREE.DoubleSide}
@@ -2656,8 +2766,11 @@ function disposeGeometriesIn(obj: object | null | undefined) {
               <meshStandardMaterial
                 color='#ffffff' vertexColors
                 map={trackTextures.asphaltTex}
-                roughness={0.8}
-                metalness={theme === 'night' ? 0.2 : 0.05}
+                normalMap={trackTextures.asphaltNormalTex}
+                normalScale={asphaltNormalScale}
+                roughnessMap={trackTextures.asphaltRoughnessTex}
+                roughness={theme === 'night' ? 0.72 : theme === 'sunset' ? 0.78 : 0.86}
+                metalness={theme === 'night' ? 0.22 : theme === 'sunset' ? 0.12 : 0.06}
                 side={THREE.DoubleSide}
               />
             </mesh>
@@ -2668,8 +2781,11 @@ function disposeGeometriesIn(obj: object | null | undefined) {
                 <meshStandardMaterial
                   color='#ffffff' vertexColors
                   map={trackTextures.asphaltTex}
-                  roughness={0.8}
-                  metalness={theme === 'night' ? 0.2 : 0.05}
+                  normalMap={trackTextures.asphaltNormalTex}
+                  normalScale={asphaltNormalScale}
+                  roughnessMap={trackTextures.asphaltRoughnessTex}
+                  roughness={theme === 'night' ? 0.72 : theme === 'sunset' ? 0.78 : 0.86}
+                  metalness={theme === 'night' ? 0.22 : theme === 'sunset' ? 0.12 : 0.06}
                   side={THREE.DoubleSide}
                 />
               </mesh>
@@ -2682,12 +2798,49 @@ function disposeGeometriesIn(obj: object | null | undefined) {
             <meshStandardMaterial
               color='#ffffff' vertexColors
               map={trackTextures.asphaltTex}
-              roughness={0.8}
-              metalness={theme === 'night' ? 0.2 : 0.05}
+              normalMap={trackTextures.asphaltNormalTex}
+              normalScale={asphaltNormalScale}
+              roughnessMap={trackTextures.asphaltRoughnessTex}
+              roughness={theme === 'night' ? 0.72 : theme === 'sunset' ? 0.78 : 0.86}
+              metalness={theme === 'night' ? 0.22 : theme === 'sunset' ? 0.12 : 0.06}
               side={THREE.DoubleSide}
             />
           </mesh>
         </TrimeshColliderWrap>
+      )}
+
+      {/* Subtle Rubbered-in Racing Groove */}
+      {rubberGrooveGeo && (
+        <mesh geometry={rubberGrooveGeo} renderOrder={1}>
+          <meshBasicMaterial
+            color="#090d16"
+            vertexColors
+            transparent
+            opacity={0.20}
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-1}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      )}
+
+      {/* Dynamic 3D Racing Line (green / yellow / red braking & corner advisor) */}
+      {showRacingLine && (
+        <DynamicRacingLine3D
+          spline={spline}
+          isClosed={isClosed}
+          visible={showRacingLine}
+          carClass={racingLineCarClass}
+          speedPreset={racingLineSpeedPreset}
+        />
+      )}
+
+      {/* Solid Concrete Bridge Viaduct Deck Underside */}
+      {geometries.bridgeDeckGeo && (
+        <mesh geometry={geometries.bridgeDeckGeo} receiveShadow>
+          <meshStandardMaterial color="#94a3b8" roughness={0.78} metalness={0.08} side={THREE.DoubleSide} />
+        </mesh>
       )}
 
       {/* Zona Amarela de Reparação / Pit Stop (50m centrada no nó marcado ou ponto médio da Box) */}

@@ -12,6 +12,7 @@ import { getZone, getZoneColor, ZONE_KEYS, ZONE_COLOR_KEYS, ZONE_DEFAULTS, ZoneK
 import { TRACK_THEMES } from '../trackProfile';
 import { CarClass } from './Car3D';
 import { CAR_CLASS_DEFAULTS, CarTuning } from './RapierCarController';
+import { SLIDER_SPECS, getSliderBounds, clampTuningToClass } from './CarGaragePanel';
 import {
   X, PenTool, Image as ImageIcon, RotateCcw, Trash2, CheckCircle2,
   Maximize2, Sliders, Layers, Sun, Sunset, Moon, Car, Camera, Zap,
@@ -2600,13 +2601,15 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
                 {([
-                  { id: 'mountain', label: '🏔️ Montanha', sub: 'Montes, rocha e neve (tapa pilares)', color: '#a8a29e' },
+                  { id: 'mountain', label: '🏔️ Montanha Neve', sub: 'Picos altos com rocha e neve', color: '#e2e8f0' },
+                  { id: 'hill', label: '⛰️ Montes Verdes', sub: 'Colinas suaves e relvadas', color: '#4ade80' },
+                  { id: 'rock', label: '🪨 Montes de Rocha', sub: 'Penedos, falésias e granito', color: '#78716c' },
+                  { id: 'desert', label: '🏜️ Deserto & Dunas', sub: 'Dunas douradas, rochedos e catos', color: '#f59e0b' },
                   { id: 'forest', label: '🌲 Floresta', sub: 'Pinhal denso e árvores 3D', color: '#22c55e' },
+                  { id: 'water', label: '🌊 Água (Lago/Mar)', sub: 'Lagos, rios e mar (passa sob pontes)', color: '#0ea5e9' },
                   { id: 'city', label: '🏙️ Cidade', sub: 'Edifícios, torres e quarteirões', color: '#38bdf8' },
                   { id: 'grandstand', label: '🎡 Bancadas GP', sub: 'Público virado para a pista', color: '#f43f5e' },
                   { id: 'pitbox', label: '🏁 Garagens Box', sub: '3 boxes coladas em fila viradas para a pista', color: '#06b6d4' },
-                  { id: 'desert', label: '🏜️ Deserto & Rocha', sub: 'Dunas, rochedos e catos', color: '#f59e0b' },
-                  { id: 'water', label: '🌊 Água (Lago/Mar)', sub: 'Lagos, rios e mar (passa sob pontes)', color: '#0ea5e9' },
                   { id: 'eraser', label: '🧽 Borracha Spray', sub: 'Apagar manchas no mapa', color: '#ef4444' },
                 ] as { id: SprayCanType; label: string; sub: string; color: string }[]).map((can) => {
                   const active = props.activeSpray === can.id;
@@ -2856,31 +2859,32 @@ export const StudioSidebar: React.FC<StudioSidebarProps> = (props) => {
                   </label>
                 </div>
 
-                {[
-                  { key: 'maxSpeedKmh', label: 'Velocidade Máx.', min: 200, max: 440, step: 10, unit: 'km/h' },
-                  { key: 'accelForce', label: 'Aceleração', min: 20, max: 65, step: 2, unit: '' },
-                  { key: 'brakeForce', label: 'Travagem', min: 0.8, max: 2.2, step: 0.05, unit: 'x' },
-                  { key: 'lateralGrip', label: 'Aderência (Drift ↔ Grip)', min: 2.0, max: 10.5, step: 0.2, unit: '' },
-                  { key: 'steerRate', label: 'Resposta Direção', min: 1.5, max: 3.4, step: 0.1, unit: '' },
-                  { key: 'suspensionStiffness', label: 'Rigidez Suspensão', min: 24, max: 64, step: 2, unit: '' },
-                  { key: 'suspensionDamper', label: 'Amortecimento', min: 5.0, max: 18.0, step: 0.5, unit: '' },
-                  { key: 'suspensionTravel', label: 'Curso / Altura Suspensão', min: 0.90, max: 1.45, step: 0.02, unit: 'm' },
-                ].map((s) => {
-                  const defVal = (CAR_CLASS_DEFAULTS[props.carClass || 'f1'] as any)[s.key] as number;
-                  const val = ((props.carTuning as any)[s.key] as number | undefined) ?? defVal;
+                {SLIDER_SPECS.map((s) => {
+                  const activeClass = props.carClass || 'f1';
+                  const { min, max } = getSliderBounds(activeClass, s);
+                  const defVal = CAR_CLASS_DEFAULTS[activeClass][s.key];
+                  const val = props.carTuning?.[s.key] ?? defVal;
+                  const unitSuffix = s.unit ? ` ${s.unit}` : '';
                   return (
                     <div key={s.key} style={{ marginBottom: 6 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#cbd5e1', marginBottom: 2 }}>
                         <span>{s.label}</span>
-                        <span style={{ fontWeight: 800, color: '#38bdf8' }}>{Number(val).toFixed(s.step < 1 ? (s.step < 0.1 ? 2 : 1) : 0)} {s.unit}</span>
+                        <span style={{ fontWeight: 800, color: '#38bdf8' }}>{Number(val).toFixed(s.decimals)}{unitSuffix}</span>
                       </div>
                       <input
                         type="range"
-                        min={s.min}
-                        max={s.max}
+                        min={min}
+                        max={max}
                         step={s.step}
-                        value={val}
-                        onChange={(e) => props.onChangeCarTuning?.({ ...props.carTuning!, [s.key]: parseFloat(e.target.value) })}
+                        value={Math.max(min, Math.min(max, Number(val)))}
+                        onChange={(e) =>
+                          props.onChangeCarTuning?.(
+                            clampTuningToClass(activeClass, {
+                              ...props.carTuning!,
+                              [s.key]: parseFloat(e.target.value),
+                            })
+                          )
+                        }
                         style={{ width: '100%', accentColor: '#38bdf8' }}
                       />
                     </div>

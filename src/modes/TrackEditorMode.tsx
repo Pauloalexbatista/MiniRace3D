@@ -180,7 +180,9 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
   const [raceStartTrigger, setRaceStartTrigger] = useState(0);
   const [recoverTrigger, setRecoverTrigger] = useState(0);
   const [headlightsOn, setHeadlightsOn] = useState<boolean>(true);
+  const [showRacingLine, setShowRacingLine] = useState<boolean>(true);
   const handleToggleHeadlights = useCallback(() => setHeadlightsOn((prev) => !prev), []);
+  const handleToggleRacingLine = useCallback(() => setShowRacingLine((prev) => !prev), []);
   const [trackThemeId, setTrackThemeId] = useState<TrackThemeId>('f1_modern');
 
   // Visual settings
@@ -350,7 +352,11 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
         setHeadlightsOn((prev) => !prev);
       }
 
-      if (e.code === 'KeyE' && !isInput) {
+      if (e.code === 'KeyG' && !e.repeat && !isInput && isDrivingMode) {
+        setShowRacingLine((prev) => !prev);
+      }
+
+      if (e.code === 'KeyE' && !isInput && !isDrivingMode) {
         setShowControlPoints(prev => {
           const next = !prev;
           if (next) {
@@ -1642,10 +1648,21 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
       <Canvas
         shadows
         dpr={[1, 1.5]}
+        gl={{
+          antialias: true,
+          powerPreference: 'high-performance',
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.08,
+        }}
         camera={{ position: [0, 750, 1], fov: 50, near: 0.5, far: 10000 }}
         style={{ width: '100%', height: '100%' }}
       >
-        <Environment3D theme={theme} groundY={groundY} />
+        <Environment3D
+          theme={theme}
+          groundY={groundY}
+          showEditorGrid={!isDrivingMode}
+          followTarget={isDrivingMode}
+        />
 
         {/* Priority Click Surface for Drawing Pit Lane */}
         {isDrawingPit && (
@@ -1753,6 +1770,9 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
               enablePhysics={!isDraggingNode}
               groundY={groundY}
               spline={currentSpline}
+              showRacingLine={isDrivingMode && showRacingLine}
+              racingLineCarClass={carClass}
+              racingLineSpeedPreset={speedPreset}
             controlPoints={controlPoints}
             pitSpline={currentPitSpline}
             branches={branches}
@@ -1980,6 +2000,8 @@ export const TrackEditorMode: React.FC<TrackEditorModeProps> = ({ onBackToHome, 
         onResetCar={() => setRecoverTrigger(prev => prev + 1)}
         headlightsOn={headlightsOn}
         onToggleHeadlights={handleToggleHeadlights}
+        showRacingLine={showRacingLine}
+        onToggleRacingLine={handleToggleRacingLine}
       />
 
       {/* ======================================================== */}

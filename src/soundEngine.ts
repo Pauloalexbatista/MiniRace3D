@@ -38,96 +38,96 @@ export const CAR_AUDIO_PROFILES: Record<CarClass, CarAudioProfile> = {
     numGears: 8,
     idleRpm: 4200,
     redlineRpm: 15000,
-    baseHzAtIdle: 132, // 528 / 4
-    baseHzAtRedline: 319.5, // 639 / 2
+    baseHzAtIdle: 112,
+    baseHzAtRedline: 435,
     harmonics: [1.0, 1.5, 2.0],
-    harmonicGains: [0.46, 0.30, 0.20],
-    formantMinHz: SOLFEGGIO_HZ.F396,
-    formantMaxHz: SOLFEGGIO_HZ.F741,
-    formantQ: 1.1,
-    gearWhineGain: 0.05,
-    gearWhineBaseHz: SOLFEGGIO_HZ.F528,
-    turboGain: 0.02,
+    harmonicGains: [0.48, 0.34, 0.28],
+    formantMinHz: 440,
+    formantMaxHz: 1450,
+    formantQ: 1.35,
+    gearWhineGain: 0.068,
+    gearWhineBaseHz: 540,
+    turboGain: 0.025,
     bovEnabled: false,
     exhaustPopStyle: 'crisp',
-    driveAmount: 0.16,
-    engineGain: 0.22,
+    driveAmount: 0.34,
+    engineGain: 0.25,
   },
   fe: {
     numGears: 1,
     idleRpm: 1000,
     redlineRpm: 18000,
-    baseHzAtIdle: SOLFEGGIO_HZ.F174,
-    baseHzAtRedline: SOLFEGGIO_HZ.F396,
+    baseHzAtIdle: 155,
+    baseHzAtRedline: 610,
     harmonics: [1.0, 1.5, 2.0],
-    harmonicGains: [0.44, 0.32, 0.22],
-    formantMinHz: SOLFEGGIO_HZ.F396,
-    formantMaxHz: SOLFEGGIO_HZ.F639,
-    formantQ: 0.9,
-    gearWhineGain: 0.075,
-    gearWhineBaseHz: SOLFEGGIO_HZ.F396,
-    turboGain: 0.045,
+    harmonicGains: [0.46, 0.34, 0.24],
+    formantMinHz: 420,
+    formantMaxHz: 1150,
+    formantQ: 1.05,
+    gearWhineGain: 0.095,
+    gearWhineBaseHz: 420,
+    turboGain: 0.05,
     bovEnabled: false,
     exhaustPopStyle: 'crisp',
-    driveAmount: 0.04,
-    engineGain: 0.21,
+    driveAmount: 0.06,
+    engineGain: 0.22,
   },
   gt: {
     numGears: 6,
     idleRpm: 1300,
     redlineRpm: 8600,
-    baseHzAtIdle: 87, // 174 / 2
-    baseHzAtRedline: 264, // 528 / 2
+    baseHzAtIdle: 64,
+    baseHzAtRedline: 252,
     harmonics: [0.5, 1.0, 1.5],
-    harmonicGains: [0.44, 0.38, 0.22],
-    formantMinHz: SOLFEGGIO_HZ.F285,
-    formantMaxHz: SOLFEGGIO_HZ.F528,
-    formantQ: 1.0,
-    gearWhineGain: 0.03,
-    gearWhineBaseHz: SOLFEGGIO_HZ.F396,
-    turboGain: 0.02,
+    harmonicGains: [0.48, 0.42, 0.28],
+    formantMinHz: 220,
+    formantMaxHz: 780,
+    formantQ: 1.25,
+    gearWhineGain: 0.036,
+    gearWhineBaseHz: 400,
+    turboGain: 0.022,
     bovEnabled: false,
     exhaustPopStyle: 'bark',
-    driveAmount: 0.20,
-    engineGain: 0.24,
+    driveAmount: 0.44,
+    engineGain: 0.27,
   },
   rally: {
     numGears: 6,
     idleRpm: 1150,
     redlineRpm: 7800,
-    baseHzAtIdle: 99, // 396 / 4
-    baseHzAtRedline: 208.5, // 417 / 2
+    baseHzAtIdle: 72,
+    baseHzAtRedline: 238,
     harmonics: [0.5, 1.0, 1.5],
-    harmonicGains: [0.44, 0.36, 0.24],
-    formantMinHz: SOLFEGGIO_HZ.F285,
-    formantMaxHz: SOLFEGGIO_HZ.F639,
-    formantQ: 1.0,
-    gearWhineGain: 0.04,
-    gearWhineBaseHz: SOLFEGGIO_HZ.F417,
-    turboGain: 0.05,
+    harmonicGains: [0.46, 0.40, 0.30],
+    formantMinHz: 260,
+    formantMaxHz: 860,
+    formantQ: 1.25,
+    gearWhineGain: 0.048,
+    gearWhineBaseHz: 430,
+    turboGain: 0.075,
     bovEnabled: true,
     exhaustPopStyle: 'antilag',
-    driveAmount: 0.22,
-    engineGain: 0.24,
+    driveAmount: 0.48,
+    engineGain: 0.27,
   },
   drift: {
     numGears: 6,
     idleRpm: 1100,
     redlineRpm: 8200,
-    baseHzAtIdle: 104.25, // 417 / 4
-    baseHzAtRedline: SOLFEGGIO_HZ.F285,
+    baseHzAtIdle: 78,
+    baseHzAtRedline: 305,
     harmonics: [1.0, 1.5, 2.0],
-    harmonicGains: [0.45, 0.30, 0.20],
-    formantMinHz: SOLFEGGIO_HZ.F396,
-    formantMaxHz: SOLFEGGIO_HZ.F639,
-    formantQ: 1.05,
-    gearWhineGain: 0.03,
-    gearWhineBaseHz: SOLFEGGIO_HZ.F417,
-    turboGain: 0.06,
+    harmonicGains: [0.48, 0.36, 0.26],
+    formantMinHz: 320,
+    formantMaxHz: 980,
+    formantQ: 1.3,
+    gearWhineGain: 0.038,
+    gearWhineBaseHz: 440,
+    turboGain: 0.085,
     bovEnabled: true,
     exhaustPopStyle: 'snap',
-    driveAmount: 0.20,
-    engineGain: 0.23,
+    driveAmount: 0.42,
+    engineGain: 0.26,
   },
 };
 
@@ -312,7 +312,7 @@ export function computeEngineAcoustics(
   const fundamentalHz = clampRange(
     prof.baseHzAtIdle + (prof.baseHzAtRedline - prof.baseHzAtIdle) * Math.pow(rpmNorm, 0.96),
     38,
-    528
+    680
   );
 
   // Turbo boost build & Blow-off / Lift-off exhaust pops
@@ -390,6 +390,9 @@ export interface AudioMixLevels {
   engineGain: number;
   engineFilterHz: number;
   formantHz: number;
+  subGain: number;
+  raspGain: number;
+  raspHz: number;
   turboGain: number;
   turboHz: number;
   gearWhineGain: number;
@@ -406,7 +409,7 @@ export interface AudioMixLevels {
 }
 
 /**
- * Pure acoustic level & filter calculator tuned around Solfeggio harmonics with anti-fatigue cruise ducking.
+ * Pure acoustic level & filter calculator tuned per car class with gentle anti-fatigue cruise ducking.
  */
 export function computeAudioMixLevels(input: AudioMixInput): AudioMixLevels {
   const prof = CAR_AUDIO_PROFILES[input.carClass] ?? CAR_AUDIO_PROFILES.f1;
@@ -421,13 +424,13 @@ export function computeAudioMixLevels(input: AudioMixInput): AudioMixLevels {
   const boostLevel = clamp01(input.boostLevel);
   const cruiseRelax = clamp01(input.cruiseRelax ?? 0);
 
-  const relaxGain = 1 - 0.34 * cruiseRelax;
-  const relaxFilter = 1 - 0.35 * cruiseRelax;
-  const relaxWhine = 1 - 0.42 * cruiseRelax;
+  const relaxGain = 1 - 0.22 * cruiseRelax;
+  const relaxFilter = 1 - 0.24 * cruiseRelax;
+  const relaxWhine = 1 - 0.32 * cruiseRelax;
 
   const isCockpit = input.cameraMode === 'cockpit';
   const cockpitWarmth = isCockpit ? 0.86 : 1.0;
-  const cockpitBodyGain = isCockpit ? 0.88 : 1.0;
+  const cockpitBodyGain = isCockpit ? 0.90 : 1.0;
 
   const isPaved =
     input.surface === 'TRACK' ||
@@ -445,63 +448,105 @@ export function computeAudioMixLevels(input: AudioMixInput): AudioMixLevels {
 
   const loadFactor =
     input.carClass === 'fe'
-      ? 0.36 + 0.42 * throttle + 0.24 * rpmNorm
-      : 0.48 + 0.44 * throttle + 0.16 * rpmNorm;
+      ? 0.36 + 0.44 * throttle + 0.26 * rpmNorm
+      : 0.44 + 0.48 * throttle + 0.18 * rpmNorm;
   const healthFactor = engineHealth < 45 ? 0.90 : 1.0;
   const engineGain = clampRange(
     prof.engineGain * loadFactor * healthFactor * cockpitBodyGain * relaxGain,
     0,
-    0.34
+    0.38
   );
 
-  const engineFilterHz = clampRange(
-    (220 + 1350 * Math.pow(rpmNorm, 1.05) + throttle * 320) * cockpitWarmth * relaxFilter,
-    SOLFEGGIO_HZ.F174,
-    1900
-  );
+  // Dynamic throttle-load vs overrun lowpass filtering per car class
+  let engineFilterHz: number;
+  if (input.carClass === 'f1') {
+    engineFilterHz = clampRange(
+      (320 + 2250 * Math.pow(rpmNorm, 1.0) + throttle * 980) * cockpitWarmth * relaxFilter,
+      220,
+      3600
+    );
+  } else if (input.carClass === 'fe') {
+    engineFilterHz = clampRange(
+      (380 + 2100 * rpmNorm + throttle * 520) * cockpitWarmth * relaxFilter,
+      260,
+      3200
+    );
+  } else {
+    engineFilterHz = clampRange(
+      (240 + 1550 * Math.pow(rpmNorm, 1.05) + throttle * 850) * cockpitWarmth * relaxFilter,
+      190,
+      2800
+    );
+  }
+
   const formantHz = clampRange(
     (prof.formantMinHz + (prof.formantMaxHz - prof.formantMinHz) * rpmNorm) * cockpitWarmth,
-    SOLFEGGIO_HZ.F174,
-    SOLFEGGIO_HZ.F963
+    180,
+    1600
   );
 
+  // Deep sub-bass exhaust body weight per class
+  const baseSubByClass =
+    input.carClass === 'gt'
+      ? 0.24
+      : input.carClass === 'rally'
+      ? 0.21
+      : input.carClass === 'drift'
+      ? 0.19
+      : input.carClass === 'f1'
+      ? 0.14
+      : 0.06;
+  const subGain = clampRange(baseSubByClass * loadFactor * cockpitBodyGain * relaxGain, 0, 0.28);
+
+  // Combustion exhaust air/rasp noise layer (silent on electric Formula E)
+  const raspGain =
+    input.carClass === 'fe'
+      ? 0
+      : clampRange(
+          (0.025 + 0.095 * throttle) *
+            (0.3 + 0.7 * rpmNorm) *
+            (input.carClass === 'f1' ? 1.15 : 1.0) *
+            relaxGain,
+          0,
+          0.14
+        );
+  const raspHz = clampRange(input.fundamentalHz * 2.9 + throttle * 320, 260, 2400);
+
+  // Turbocharger compressor whistle (950..2400 Hz)
   let turboGain = clampRange(
-    prof.turboGain * boostLevel * (0.35 + 0.65 * rpmNorm) * (isCockpit ? 0.82 : 1.0) * relaxWhine,
+    prof.turboGain * boostLevel * (0.35 + 0.65 * rpmNorm) * (isCockpit ? 0.84 : 1.0) * relaxWhine,
     0,
-    0.12
+    0.13
   );
-  let turboHz = clampRange(
-    SOLFEGGIO_HZ.F528 + boostLevel * (SOLFEGGIO_HZ.F963 - SOLFEGGIO_HZ.F528) * 0.75 + rpmNorm * 108,
-    SOLFEGGIO_HZ.F528,
-    SOLFEGGIO_HZ.F963
-  );
+  let turboHz = clampRange(950 + boostLevel * 1150 + rpmNorm * 300, 950, 2400);
 
   const speedNorm300 = clamp01(speedKmh / 300);
   let gearWhineGain = clampRange(
-    prof.gearWhineGain * speedNorm300 * (0.35 + 0.65 * throttle) * (isCockpit ? 1.08 : 0.85) * relaxWhine,
+    prof.gearWhineGain * speedNorm300 * (0.35 + 0.65 * throttle) * (isCockpit ? 1.08 : 0.88) * relaxWhine,
     0,
-    0.10
+    0.12
   );
   let gearWhineHz = clampRange(
-    prof.gearWhineBaseHz + (speedKmh / 350) * (SOLFEGGIO_HZ.F963 - prof.gearWhineBaseHz) * 0.78 + rpmNorm * 85,
-    SOLFEGGIO_HZ.F396,
-    SOLFEGGIO_HZ.F963
+    prof.gearWhineBaseHz + speedNorm300 * 980 + rpmNorm * 450,
+    420,
+    1850
   );
 
   if (input.carClass === 'fe') {
     if (input.attackModeActive) {
-      turboHz = SOLFEGGIO_HZ.F963;
-      turboGain = Math.max(turboGain, 0.055);
+      turboHz = clampRange(1550 + rpmNorm * 750, 1200, 2400);
+      turboGain = Math.max(turboGain, 0.062);
     }
     if (input.isRegenerating) {
-      gearWhineHz = SOLFEGGIO_HZ.F741;
-      gearWhineGain = Math.max(gearWhineGain, 0.065);
+      // Smooth downward-sweeping inverter regen howl proportional to speed
+      gearWhineHz = clampRange(480 + speedNorm300 * 1050, 420, 1650);
+      gearWhineGain = Math.max(gearWhineGain, 0.072);
     }
   }
 
-  // Softer tire squeal centered around warm 639–852 Hz range
+  // Realistic tire scrub/screech centered around 780–1240 Hz
   let tireSquealGain = 0;
-  let tireSquealHz: number = SOLFEGGIO_HZ.F639;
+  let tireSquealHz = 780;
   if (input.grounded && isPaved && speedKmh > 6) {
     const latSlip = absLat > 3.5 ? clamp01((absLat - 3.5) / 11.5) : 0;
     const handbrakeSlip = input.handbrake && speedKmh > 12 ? clamp01(0.45 + speedKmh / 140) : 0;
@@ -510,16 +555,16 @@ export function computeAudioMixLevels(input: AudioMixInput): AudioMixLevels {
 
     const slipCombined = clamp01(Math.max(latSlip, handbrakeSlip, brakeLockSlip, baldSpinSlip));
     if (slipCombined > 0.02) {
-      tireSquealGain = clampRange(slipCombined * 0.10 * (isCockpit ? 0.72 : 1.0), 0, 0.11);
+      tireSquealGain = clampRange(slipCombined * 0.12 * (isCockpit ? 0.74 : 1.0), 0, 0.13);
       tireSquealHz = clampRange(
-        SOLFEGGIO_HZ.F639 + slipCombined * 170 + Math.min(43, speedKmh * 0.15),
-        SOLFEGGIO_HZ.F639,
-        SOLFEGGIO_HZ.F852
+        780 + slipCombined * 340 + Math.min(120, speedKmh * 0.42),
+        780,
+        1240
       );
     }
   }
 
-  // Aerodynamic wind noise (> 85 km/h), relaxed during steady cruise
+  // Aerodynamic wind noise (> 85 km/h)
   let windGain = 0;
   let windHz: number = SOLFEGGIO_HZ.F396;
   if (speedKmh > 85) {
@@ -562,12 +607,15 @@ export function computeAudioMixLevels(input: AudioMixInput): AudioMixLevels {
     );
   }
 
-  const tunnelWetGain = clampRange(tunnelBlend * 0.38, 0, 0.42);
+  const tunnelWetGain = clampRange(tunnelBlend * 0.40, 0, 0.44);
 
   return {
     engineGain,
     engineFilterHz,
     formantHz,
+    subGain,
+    raspGain,
+    raspHz,
     turboGain,
     turboHz,
     gearWhineGain,
@@ -694,15 +742,33 @@ export interface SoundUpdateInput {
   attackModeActive?: boolean;
 }
 
-function makeDistortionCurve(amount: number): Float32Array {
+function makeDistortionCurve(amount: number): Float32Array<ArrayBuffer> {
   const n = 256;
-  const curve = new Float32Array(n);
-  const k = Math.max(0.25, amount * 24);
+  const curve = new Float32Array(new ArrayBuffer(n * 4));
+  const k = Math.max(0.5, 1.0 + amount * 7.5);
+  const norm = Math.tanh(k);
   for (let i = 0; i < n; i++) {
     const x = (i * 2) / n - 1;
-    curve[i] = ((1 + k) * x) / (1 + k * Math.abs(x));
+    // Slight asymmetric 2nd-harmonic warmth bias for rich analog combustion saturation
+    const biased = x + 0.12 * x * x;
+    curve[i] = Math.tanh(biased * k) / norm;
   }
   return curve;
+}
+
+function createEnginePeriodicWaves(ctx: AudioContext): Record<CarClass, PeriodicWave> {
+  const makeWave = (amps: number[]): PeriodicWave => {
+    const real = new Float32Array(amps.length);
+    const imag = new Float32Array(amps);
+    return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+  };
+  return {
+    f1: makeWave([0, 1.0, 0.72, 0.88, 0.52, 0.64, 0.34, 0.26, 0.16, 0.10]),
+    fe: makeWave([0, 1.0, 0.48, 0.22, 0.18, 0.08, 0.05]),
+    gt: makeWave([0, 1.0, 0.92, 0.58, 0.72, 0.42, 0.30, 0.20, 0.14]),
+    rally: makeWave([0, 1.0, 0.84, 0.78, 0.45, 0.52, 0.32, 0.22, 0.15]),
+    drift: makeWave([0, 1.0, 0.65, 0.82, 0.38, 0.48, 0.26, 0.18]),
+  };
 }
 
 function createNoiseBuffer(ctx: AudioContext, seconds = 2): AudioBuffer {
@@ -753,6 +819,7 @@ interface OpponentVoiceNode {
   lp: BiquadFilterNode;
   panner: StereoPannerNode | null;
   outGain: GainNode;
+  lastClass: CarClass | null;
 }
 
 const OPPONENT_VOICE_COUNT = 4;
@@ -783,11 +850,18 @@ class CarSoundEngine {
   private oscGainA: GainNode | null = null;
   private oscGainB: GainNode | null = null;
   private oscGainC: GainNode | null = null;
+  private subOsc: OscillatorNode | null = null;
+  private subGain: GainNode | null = null;
+  private raspBp: BiquadFilterNode | null = null;
+  private raspGain: GainNode | null = null;
+  private exhaustLowShelf: BiquadFilterNode | null = null;
   private shaper: WaveShaperNode | null = null;
   private engineLowpass: BiquadFilterNode | null = null;
   private engineFormant: BiquadFilterNode | null = null;
   private engineFormantGain: GainNode | null = null;
   private engineOutGain: GainNode | null = null;
+  private engineWaves: Record<CarClass, PeriodicWave> | null = null;
+  private activeWaveClass: CarClass | null = null;
 
   private turboOsc: OscillatorNode | null = null;
   private turboGain: GainNode | null = null;
@@ -799,6 +873,7 @@ class CarSoundEngine {
 
   private tireBand1: BiquadFilterNode | null = null;
   private tireBand2: BiquadFilterNode | null = null;
+  private tireScrubBp: BiquadFilterNode | null = null;
   private tireGain: GainNode | null = null;
 
   private windBand: BiquadFilterNode | null = null;
@@ -818,6 +893,7 @@ class CarSoundEngine {
   private lastClass: CarClass = 'f1';
   private waveIsElectric = false;
   private shiftDipUntil = 0;
+  private downshiftBlipUntil = 0;
   private lastImpactMs = 0;
   private lastPopMs = 0;
   private lastBovMs = 0;
@@ -938,100 +1014,7 @@ class CarSoundEngine {
     this.tunnelSendGain = tunnelSend;
     this.tunnelOutGain = tunnelOut;
 
-    // Smooth harmonic oscillator triad (triangle/sine) -> gentle warmth shaper -> lowpass + formant -> engineOutGain
-    const oscA = ctx.createOscillator();
-    oscA.type = 'triangle';
-    oscA.frequency.value = 132;
-    const oscB = ctx.createOscillator();
-    oscB.type = 'triangle';
-    oscB.frequency.value = 198;
-    const oscC = ctx.createOscillator();
-    oscC.type = 'sine';
-    oscC.frequency.value = 264;
-
-    const gA = ctx.createGain();
-    const gB = ctx.createGain();
-    const gC = ctx.createGain();
-    gA.gain.value = 0.45;
-    gB.gain.value = 0.32;
-    gC.gain.value = 0.22;
-
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = makeDistortionCurve(0.16);
-    shaper.oversample = '2x';
-
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 640;
-    lp.Q.value = 0.9;
-
-    const formant = ctx.createBiquadFilter();
-    formant.type = 'bandpass';
-    formant.frequency.value = SOLFEGGIO_HZ.F528;
-    formant.Q.value = 1.0;
-
-    const formantGain = ctx.createGain();
-    formantGain.gain.value = 0.26;
-
-    const engOut = ctx.createGain();
-    engOut.gain.value = 0;
-
-    oscA.connect(gA);
-    oscB.connect(gB);
-    oscC.connect(gC);
-    gA.connect(shaper);
-    gB.connect(shaper);
-    gC.connect(shaper);
-    shaper.connect(lp);
-    shaper.connect(formant);
-    lp.connect(engOut);
-    formant.connect(formantGain);
-    formantGain.connect(engOut);
-    engOut.connect(dryBus);
-    engOut.connect(tunnelSend);
-
-    oscA.start();
-    oscB.start();
-    oscC.start();
-
-    this.oscA = oscA;
-    this.oscB = oscB;
-    this.oscC = oscC;
-    this.oscGainA = gA;
-    this.oscGainB = gB;
-    this.oscGainC = gC;
-    this.shaper = shaper;
-    this.engineLowpass = lp;
-    this.engineFormant = formant;
-    this.engineFormantGain = formantGain;
-    this.engineOutGain = engOut;
-
-    // Harmonic boost / Attack Mode shimmer voice (528–963 Hz)
-    const turboOsc = ctx.createOscillator();
-    turboOsc.type = 'sine';
-    turboOsc.frequency.value = SOLFEGGIO_HZ.F528;
-    const turboGain = ctx.createGain();
-    turboGain.gain.value = 0;
-    turboOsc.connect(turboGain);
-    turboGain.connect(dryBus);
-    turboGain.connect(tunnelSend);
-    turboOsc.start();
-    this.turboOsc = turboOsc;
-    this.turboGain = turboGain;
-
-    // Solfeggio transmission / electric inverter harmonic (396–963 Hz)
-    const whineOsc = ctx.createOscillator();
-    whineOsc.type = 'sine';
-    whineOsc.frequency.value = SOLFEGGIO_HZ.F396;
-    const whineGain = ctx.createGain();
-    whineGain.gain.value = 0;
-    whineOsc.connect(whineGain);
-    whineGain.connect(dryBus);
-    whineOsc.start();
-    this.whineOsc = whineOsc;
-    this.whineGain = whineGain;
-
-    // Shared noise buffer for tires, wind, curbs, and off-road gravel
+    // Shared noise buffer for tires, wind, curbs, exhaust rasp, and off-road gravel
     const noiseBuf = createNoiseBuffer(ctx, 2);
     this.noiseBuffer = noiseBuf;
 
@@ -1042,27 +1025,169 @@ class CarSoundEngine {
       return src;
     };
 
-    // Tire squeal: softer dual bandpass filters around 639–852 Hz
+    // Custom class-specific anti-aliased PeriodicWave engine wavetables
+    const engineWaves = createEnginePeriodicWaves(ctx);
+    this.engineWaves = engineWaves;
+    this.activeWaveClass = 'f1';
+
+    // Multi-cylinder oscillator triad + subtle chorus detune -> warm analog shaper -> lowpass + formant + lowshelf -> engineOutGain
+    const oscA = ctx.createOscillator();
+    oscA.setPeriodicWave(engineWaves.f1);
+    oscA.frequency.value = 112;
+    const oscB = ctx.createOscillator();
+    oscB.setPeriodicWave(engineWaves.f1);
+    oscB.frequency.value = 168;
+    const oscC = ctx.createOscillator();
+    oscC.type = 'triangle';
+    oscC.frequency.value = 224;
+    oscC.detune.value = 5;
+
+    const gA = ctx.createGain();
+    const gB = ctx.createGain();
+    const gC = ctx.createGain();
+    gA.gain.value = 0.48;
+    gB.gain.value = 0.34;
+    gC.gain.value = 0.28;
+
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = makeDistortionCurve(0.34);
+    shaper.oversample = '2x';
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 820;
+    lp.Q.value = 0.9;
+
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.value = 560;
+    formant.Q.value = 1.35;
+
+    const formantGain = ctx.createGain();
+    formantGain.gain.value = 0.30;
+
+    const exhaustLowShelf = ctx.createBiquadFilter();
+    exhaustLowShelf.type = 'lowshelf';
+    exhaustLowShelf.frequency.value = 140;
+    exhaustLowShelf.gain.value = 3.5;
+
+    const engOut = ctx.createGain();
+    engOut.gain.value = 0;
+
+    // Dedicated sub-bass exhaust body oscillator
+    const subOsc = ctx.createOscillator();
+    subOsc.type = 'sine';
+    subOsc.frequency.value = 56;
+    const subGain = ctx.createGain();
+    subGain.gain.value = 0;
+
+    // RPM/throttle-coupled combustion exhaust rasp noise layer
+    const raspSrc = makeLoopNoise();
+    const raspBp = ctx.createBiquadFilter();
+    raspBp.type = 'bandpass';
+    raspBp.frequency.value = 420;
+    raspBp.Q.value = 1.5;
+    const raspGain = ctx.createGain();
+    raspGain.gain.value = 0;
+
+    oscA.connect(gA);
+    oscB.connect(gB);
+    oscC.connect(gC);
+    gA.connect(shaper);
+    gB.connect(shaper);
+    gC.connect(shaper);
+    shaper.connect(lp);
+    shaper.connect(formant);
+    lp.connect(exhaustLowShelf);
+    formant.connect(formantGain);
+    formantGain.connect(exhaustLowShelf);
+    subOsc.connect(subGain);
+    subGain.connect(exhaustLowShelf);
+    exhaustLowShelf.connect(engOut);
+
+    raspSrc.connect(raspBp);
+    raspBp.connect(raspGain);
+    raspGain.connect(engOut);
+
+    engOut.connect(dryBus);
+    engOut.connect(tunnelSend);
+
+    oscA.start();
+    oscB.start();
+    oscC.start();
+    subOsc.start();
+    raspSrc.start();
+
+    this.oscA = oscA;
+    this.oscB = oscB;
+    this.oscC = oscC;
+    this.oscGainA = gA;
+    this.oscGainB = gB;
+    this.oscGainC = gC;
+    this.subOsc = subOsc;
+    this.subGain = subGain;
+    this.raspBp = raspBp;
+    this.raspGain = raspGain;
+    this.exhaustLowShelf = exhaustLowShelf;
+    this.shaper = shaper;
+    this.engineLowpass = lp;
+    this.engineFormant = formant;
+    this.engineFormantGain = formantGain;
+    this.engineOutGain = engOut;
+
+    // Turbocharger compressor whistle / FE Attack Mode shimmer
+    const turboOsc = ctx.createOscillator();
+    turboOsc.type = 'sine';
+    turboOsc.frequency.value = 1100;
+    const turboGain = ctx.createGain();
+    turboGain.gain.value = 0;
+    turboOsc.connect(turboGain);
+    turboGain.connect(dryBus);
+    turboGain.connect(tunnelSend);
+    turboOsc.start();
+    this.turboOsc = turboOsc;
+    this.turboGain = turboGain;
+
+    // Sequential gearbox / electric inverter whine
+    const whineOsc = ctx.createOscillator();
+    whineOsc.type = 'sine';
+    whineOsc.frequency.value = 540;
+    const whineGain = ctx.createGain();
+    whineGain.gain.value = 0;
+    whineOsc.connect(whineGain);
+    whineGain.connect(dryBus);
+    whineOsc.start();
+    this.whineOsc = whineOsc;
+    this.whineGain = whineGain;
+
+    // Tire squeal & low-mid rubber scrub texture
     const tireSrc = makeLoopNoise();
     const tireBp1 = ctx.createBiquadFilter();
     tireBp1.type = 'bandpass';
-    tireBp1.frequency.value = SOLFEGGIO_HZ.F639;
-    tireBp1.Q.value = 3.6;
+    tireBp1.frequency.value = 780;
+    tireBp1.Q.value = 2.8;
     const tireBp2 = ctx.createBiquadFilter();
     tireBp2.type = 'bandpass';
-    tireBp2.frequency.value = SOLFEGGIO_HZ.F852;
-    tireBp2.Q.value = 3.2;
+    tireBp2.frequency.value = 1040;
+    tireBp2.Q.value = 2.6;
+    const tireScrubBp = ctx.createBiquadFilter();
+    tireScrubBp.type = 'bandpass';
+    tireScrubBp.frequency.value = 260;
+    tireScrubBp.Q.value = 1.4;
     const tireGain = ctx.createGain();
     tireGain.gain.value = 0;
     tireSrc.connect(tireBp1);
     tireSrc.connect(tireBp2);
+    tireSrc.connect(tireScrubBp);
     tireBp1.connect(tireGain);
     tireBp2.connect(tireGain);
+    tireScrubBp.connect(tireGain);
     tireGain.connect(dryBus);
     tireGain.connect(tunnelSend);
     tireSrc.start();
     this.tireBand1 = tireBp1;
     this.tireBand2 = tireBp2;
+    this.tireScrubBp = tireScrubBp;
     this.tireGain = tireGain;
 
     // Aerodynamic wind rush
@@ -1175,6 +1300,7 @@ class CarSoundEngine {
         lp: oppLp,
         panner: oppPanner,
         outGain: oppOut,
+        lastClass: null,
       });
     }
   }
@@ -1192,31 +1318,48 @@ class CarSoundEngine {
     const now = ctx.currentTime;
 
     if (dir === 'up') {
-      this.shiftDipUntil = performance.now() + 50;
+      const dipMs = carClass === 'f1' ? 36 : 52;
+      this.shiftDipUntil = performance.now() + dipMs;
       try {
         this.engineOutGain.gain.cancelScheduledValues(now);
-        this.engineOutGain.gain.setTargetAtTime(0.05, now, 0.008);
+        this.engineOutGain.gain.setTargetAtTime(0.04, now, 0.007);
       } catch {
         // Ignore ramp conflicts
       }
+      // Mechanical sequential upshift thump (145 -> 68 Hz)
+      const thumpOsc = ctx.createOscillator();
+      const thumpGain = ctx.createGain();
+      thumpOsc.type = 'sine';
+      thumpOsc.frequency.setValueAtTime(145, now);
+      thumpOsc.frequency.exponentialRampToValueAtTime(68, now + 0.055);
+      thumpGain.gain.setValueAtTime(carClass === 'f1' ? 0.10 : 0.13, now);
+      thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      thumpOsc.connect(thumpGain);
+      if (this.dryBus) thumpGain.connect(this.dryBus);
+      if (this.tunnelSendGain) thumpGain.connect(this.tunnelSendGain);
+      thumpOsc.start(now);
+      thumpOsc.stop(now + 0.075);
+
       if (this.noiseBuffer && this.dryBus) {
         const src = ctx.createBufferSource();
         src.buffer = this.noiseBuffer;
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.value = carClass === 'f1' ? SOLFEGGIO_HZ.F396 : SOLFEGGIO_HZ.F285;
-        bp.Q.value = 2.2;
+        bp.frequency.value = carClass === 'f1' ? 480 : 340;
+        bp.Q.value = 1.9;
         const g = ctx.createGain();
-        g.gain.setValueAtTime(0.065, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+        g.gain.setValueAtTime(0.085, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
         src.connect(bp);
         bp.connect(g);
         g.connect(this.dryBus);
         src.start(now);
-        src.stop(now + 0.06);
+        src.stop(now + 0.065);
       }
     } else {
-      this.triggerExhaustPop(carClass === 'f1' ? 0.45 : 0.60, carClass);
+      // Trigger rev-match blip + exhaust bark/pop
+      this.downshiftBlipUntil = performance.now() + 75;
+      this.triggerExhaustPop(carClass === 'f1' ? 0.52 : 0.72, carClass);
     }
   }
 
@@ -1224,22 +1367,23 @@ class CarSoundEngine {
     if (carClass === 'fe') return;
     if (!this.ctx || !this.dryBus || !this.canEmitOneShot()) return;
     const nowMs = performance.now();
-    if (nowMs - this.lastPopMs < 110) return;
+    if (nowMs - this.lastPopMs < 95) return;
     this.lastPopMs = nowMs;
 
     const ctx = this.ctx;
     const baseNow = ctx.currentTime;
-    const count = carClass === 'rally' ? 2 : 1;
+    const count = carClass === 'rally' ? 3 : carClass === 'drift' ? 2 : 1;
     const int01 = clampRange(intensity, 0.2, 1.0);
 
     for (let p = 0; p < count; p++) {
-      const t = baseNow + p * 0.072;
+      const t = baseNow + p * 0.062;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(carClass === 'f1' ? SOLFEGGIO_HZ.F285 : SOLFEGGIO_HZ.F174, t);
-      osc.frequency.exponentialRampToValueAtTime(65, t + 0.085);
-      g.gain.setValueAtTime(0.11 * int01, t);
+      osc.frequency.setValueAtTime(carClass === 'f1' ? 210 : 175, t);
+      osc.frequency.exponentialRampToValueAtTime(52, t + 0.09);
+      const decayAmp = p === 0 ? 1.0 : p === 1 ? 0.72 : 0.5;
+      g.gain.setValueAtTime(0.14 * int01 * decayAmp, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
       osc.connect(g);
       g.connect(this.dryBus);
@@ -1252,17 +1396,17 @@ class CarSoundEngine {
         src.buffer = this.noiseBuffer;
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass';
-        bp.frequency.value = carClass === 'rally' ? SOLFEGGIO_HZ.F528 : SOLFEGGIO_HZ.F639;
-        bp.Q.value = 1.4;
+        bp.frequency.value = carClass === 'rally' ? 620 : carClass === 'f1' ? 880 : 720;
+        bp.Q.value = 1.6;
         const ng = ctx.createGain();
-        ng.gain.setValueAtTime(0.08 * int01, t);
-        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+        ng.gain.setValueAtTime(0.11 * int01 * decayAmp, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
         src.connect(bp);
         bp.connect(ng);
         ng.connect(this.dryBus);
         if (this.tunnelSendGain) ng.connect(this.tunnelSendGain);
         src.start(t);
-        src.stop(t + 0.09);
+        src.stop(t + 0.088);
       }
     }
   }
@@ -1270,16 +1414,17 @@ class CarSoundEngine {
   public triggerTurboBlowOff(boostLevel: number): void {
     if (!this.ctx || !this.noiseBuffer || !this.dryBus || !this.canEmitOneShot()) return;
     const nowMs = performance.now();
-    if (nowMs - this.lastBovMs < 260) return;
+    if (nowMs - this.lastBovMs < 240) return;
     this.lastBovMs = nowMs;
 
     const ctx = this.ctx;
     const baseNow = ctx.currentTime;
     const strength = clampRange(boostLevel, 0.35, 1.0);
 
-    const offsets = [0, 0.068, 0.132];
-    const amps = [0.10, 0.065, 0.035];
-    const freqs = [SOLFEGGIO_HZ.F639, SOLFEGGIO_HZ.F528, SOLFEGGIO_HZ.F396];
+    // Classic 4-chirp turbo flutter ("stututu!")
+    const offsets = [0, 0.052, 0.104, 0.158];
+    const amps = [0.12, 0.088, 0.06, 0.036];
+    const freqs = [1650, 1380, 1120, 880];
 
     for (let k = 0; k < offsets.length; k++) {
       const t = baseNow + offsets[k];
@@ -1288,16 +1433,16 @@ class CarSoundEngine {
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
       bp.frequency.setValueAtTime(freqs[k], t);
-      bp.Q.value = 2.4;
+      bp.Q.value = 4.2;
       const g = ctx.createGain();
       g.gain.setValueAtTime(amps[k] * strength, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.058);
       src.connect(bp);
       bp.connect(g);
       g.connect(this.dryBus);
       if (this.tunnelSendGain) g.connect(this.tunnelSendGain);
       src.start(t);
-      src.stop(t + 0.075);
+      src.stop(t + 0.068);
     }
   }
 
@@ -1512,11 +1657,19 @@ class CarSoundEngine {
     }
 
     const wantElectricWave = input.carClass === 'fe';
+    if (this.engineWaves && input.carClass !== this.activeWaveClass) {
+      this.activeWaveClass = input.carClass;
+      const wave = this.engineWaves[input.carClass] ?? this.engineWaves.f1;
+      try {
+        this.oscA?.setPeriodicWave(wave);
+        this.oscB?.setPeriodicWave(wave);
+      } catch {
+        // Fallback silently if browser rejects wave swap
+      }
+    }
     if (wantElectricWave !== this.waveIsElectric) {
       this.waveIsElectric = wantElectricWave;
-      if (this.oscA) this.oscA.type = wantElectricWave ? 'sine' : 'triangle';
-      if (this.oscB) this.oscB.type = wantElectricWave ? 'sine' : 'triangle';
-      if (this.oscC) this.oscC.type = wantElectricWave ? 'triangle' : 'sine';
+      if (this.oscC) this.oscC.type = wantElectricWave ? 'sine' : 'triangle';
     }
 
     const prof = CAR_AUDIO_PROFILES[input.carClass] ?? CAR_AUDIO_PROFILES.f1;
@@ -1546,20 +1699,30 @@ class CarSoundEngine {
       cruiseRelax,
     });
 
-    // Apply Solfeggio-anchored class harmonics & frequencies smoothly
-    this.safeSetTarget(this.oscA?.frequency, acoustic.fundamentalHz * prof.harmonics[0], now, 0.018);
-    this.safeSetTarget(this.oscB?.frequency, acoustic.fundamentalHz * prof.harmonics[1], now, 0.018);
-    this.safeSetTarget(this.oscC?.frequency, acoustic.fundamentalHz * prof.harmonics[2], now, 0.018);
+    const nowPerf = performance.now();
+    const blipMult = nowPerf < this.downshiftBlipUntil ? 1.11 : 1.0;
+    const effFundHz = acoustic.fundamentalHz * blipMult;
+
+    // Apply class-specific PeriodicWave harmonics, sub-bass body & exhaust rasp
+    this.safeSetTarget(this.oscA?.frequency, effFundHz * prof.harmonics[0], now, 0.018);
+    this.safeSetTarget(this.oscB?.frequency, effFundHz * prof.harmonics[1], now, 0.018);
+    this.safeSetTarget(this.oscC?.frequency, effFundHz * prof.harmonics[2], now, 0.018);
     this.safeSetTarget(this.oscGainA?.gain, prof.harmonicGains[0], now, 0.04);
     this.safeSetTarget(this.oscGainB?.gain, prof.harmonicGains[1], now, 0.04);
     this.safeSetTarget(this.oscGainC?.gain, prof.harmonicGains[2], now, 0.04);
+
+    this.safeSetTarget(this.subOsc?.frequency, Math.max(30, effFundHz * 0.5), now, 0.02);
+    this.safeSetTarget(this.subGain?.gain, mix.subGain, now, 0.03);
+
+    this.safeSetTarget(this.raspBp?.frequency, mix.raspHz, now, 0.025);
+    this.safeSetTarget(this.raspGain?.gain, mix.raspGain, now, 0.03);
 
     this.safeSetTarget(this.engineLowpass?.frequency, mix.engineFilterHz, now, 0.03);
     this.safeSetTarget(this.engineFormant?.frequency, mix.formantHz, now, 0.03);
     this.safeSetTarget(this.engineFormant?.Q, prof.formantQ, now, 0.04);
 
-    const inShiftDip = performance.now() < this.shiftDipUntil;
-    this.safeSetTarget(this.engineOutGain?.gain, inShiftDip ? 0.05 : mix.engineGain, now, 0.025);
+    const inShiftDip = nowPerf < this.shiftDipUntil;
+    this.safeSetTarget(this.engineOutGain?.gain, inShiftDip ? 0.04 : mix.engineGain, now, 0.022);
 
     this.safeSetTarget(this.turboOsc?.frequency, mix.turboHz, now, 0.03);
     this.safeSetTarget(this.turboGain?.gain, mix.turboGain, now, 0.03);
@@ -1690,12 +1853,22 @@ class CarSoundEngine {
         doppler *
         hashDetune(car.id);
 
-      const lpHz = 360 + (1 - Math.min(1, dist / 90)) * 840;
+      const lpHz = 420 + (1 - Math.min(1, dist / 90)) * 1400;
       const pan = clampRange(
         ((dx * screenRightX + dy * screenRightY + dz * screenRightZ) / Math.max(2.0, dist)) * 0.9,
         -0.9,
         0.9
       );
+
+      if (this.engineWaves && voice.lastClass !== car.carClass) {
+        voice.lastClass = car.carClass;
+        const oppWave = this.engineWaves[car.carClass] ?? this.engineWaves.f1;
+        try {
+          voice.oscA.setPeriodicWave(oppWave);
+        } catch {
+          // Ignore wave swap errors
+        }
+      }
 
       this.safeSetTarget(voice.oscA.frequency, baseHz * prof.harmonics[0], now, 0.045);
       this.safeSetTarget(voice.oscB.frequency, baseHz * prof.harmonics[1], now, 0.045);
@@ -1713,6 +1886,8 @@ class CarSoundEngine {
     if (!this.ctx || !this.isInitialized) return;
     const now = this.ctx.currentTime;
     this.safeSetTarget(this.engineOutGain?.gain, 0, now, 0.03);
+    this.safeSetTarget(this.subGain?.gain, 0, now, 0.03);
+    this.safeSetTarget(this.raspGain?.gain, 0, now, 0.03);
     this.safeSetTarget(this.turboGain?.gain, 0, now, 0.03);
     this.safeSetTarget(this.whineGain?.gain, 0, now, 0.03);
     this.safeSetTarget(this.tireGain?.gain, 0, now, 0.03);

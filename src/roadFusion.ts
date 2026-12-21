@@ -1517,10 +1517,10 @@ export function buildUnifiedRoadNetwork(
             rawWallOuter.push(wOut);
 
             // If the wall outer edge itself is over/near a lower road, suppress embankment completely!
-            const overLowerRoad = hAbove > 0.35 && hitsOtherRoad(wOut.x, wOut.z, wOut.x, wOut.z, wp.y, true);
-            if (hAbove <= 0.35 || overLowerRoad) {
+            const overLowerRoad = hAbove > 0.22 && hitsOtherRoad(wOut.x, wOut.z, wOut.x, wOut.z, wp.y, true);
+            if (hAbove <= 0.22 || overLowerRoad) {
               hasRelief.push(false);
-              rawFootPts.push(new THREE.Vector3(wOut.x, groundY - 0.15, wOut.z));
+              rawFootPts.push(new THREE.Vector3(wOut.x, groundY - 0.25, wOut.z));
               continue;
             }
 
@@ -1532,13 +1532,14 @@ export function buildUnifiedRoadNetwork(
                 const tx = wOut.x + ux * testD;
                 const tz = wOut.z + uz * testD;
                 if (hitsOtherRoad(tx, tz, wOut.x, wOut.z, wp.y, false)) {
-                  safeSlope = Math.max(0, (safeSlope * (s - 1)) / steps);
+                  safeSlope = Math.max(0.35, (safeSlope * (s - 1)) / steps);
                   break;
                 }
               }
             }
-            hasRelief.push(safeSlope > 0.3);
-            rawFootPts.push(new THREE.Vector3(wOut.x + ux * safeSlope, groundY - 0.15, wOut.z + uz * safeSlope));
+            safeSlope = Math.max(0.35, safeSlope);
+            hasRelief.push(true);
+            rawFootPts.push(new THREE.Vector3(wOut.x + ux * safeSlope, groundY - 0.25, wOut.z + uz * safeSlope));
           }
 
           const cleanFootPts = untanglePolyline3D(rawFootPts, true);
@@ -1550,13 +1551,31 @@ export function buildUnifiedRoadNetwork(
             embankmentVerts.push(botP.x, botP.y, botP.z);
           }
           for (let i = 0; i < rawWallOuter.length; i++) {
-            if (skipEdge[i]) continue;
             const nextIdx = (i + 1) % rawWallOuter.length;
-            if (!hasRelief[i] || !hasRelief[nextIdx]) continue;
             const b0 = embBase + i * 2;
             const bn0 = embBase + nextIdx * 2;
-            embankmentIndices.push(b0, bn0, b0 + 1);
-            embankmentIndices.push(b0 + 1, bn0, bn0 + 1);
+            if (skipEdge[i]) {
+              // Close transverse bridge abutment wall so looking under bridges never shows hollow interior
+              if (Math.max(rawWallOuter[i].y, rawWallOuter[nextIdx].y) > groundY + 0.35) {
+                embankmentIndices.push(b0, b0 + 1, bn0 + 1);
+                embankmentIndices.push(b0, bn0 + 1, bn0);
+              }
+              continue;
+            }
+            if (hasRelief[i] && hasRelief[nextIdx]) {
+              embankmentIndices.push(b0, bn0, b0 + 1);
+              embankmentIndices.push(b0 + 1, bn0, bn0 + 1);
+            } else if (hasRelief[i] !== hasRelief[nextIdx] && ring3D.length === rawWallOuter.length) {
+              // Vertical side-transition return cap from outer wall/foot to inner road edge
+              const k = hasRelief[i] ? i : nextIdx;
+              const kTop = embBase + k * 2;
+              const innerAnchorBase = embankmentVerts.length / 3;
+              const innerP = ring3D[k];
+              embankmentVerts.push(innerP.x, innerP.y - 0.15, innerP.z);
+              embankmentVerts.push(innerP.x, groundY - 0.25, innerP.z);
+              embankmentIndices.push(kTop, kTop + 1, innerAnchorBase + 1);
+              embankmentIndices.push(kTop, innerAnchorBase + 1, innerAnchorBase);
+            }
           }
         };
 

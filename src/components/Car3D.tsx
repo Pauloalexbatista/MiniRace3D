@@ -186,7 +186,7 @@ const FenderArches = React.memo<{ flareColor: string; flareWidth?: number }>(({ 
       return (
         <group key={`fender_${idx}`} position={[ax, ay, az]}>
           {/* Curved outer fender arch */}
-          <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+          <mesh rotation={[0, 0, Math.PI / 2]}>
             <cylinderGeometry args={[0.53, 0.53, flareWidth, 20, 1, false, 0, Math.PI]} />
             <meshPhysicalMaterial color={flareColor} roughness={0.18} metalness={0.34} clearcoat={1.0} clearcoatRoughness={0.08} />
           </mesh>
@@ -220,6 +220,8 @@ interface Car3DProps {
   isDrifting?: boolean;
   attackModeActive?: boolean;
   attackModeActiveRef?: React.RefObject<boolean>;
+  drsActive?: boolean;
+  drsActiveRef?: React.RefObject<boolean>;
 }
 
 function makeBeamGeo(rStart: number, rEnd: number, length: number): THREE.CylinderGeometry {
@@ -581,6 +583,8 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
   carClass = 'f1',
   attackModeActive = false,
   attackModeActiveRef,
+  drsActive = false,
+  drsActiveRef,
 }, ref) => {
   const frontLeftWheelRef = useRef<THREE.Group>(null);
   const frontRightWheelRef = useRef<THREE.Group>(null);
@@ -599,6 +603,8 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
   const frontLightEffectsGroupRef = useRef<THREE.Group>(null);
   const rearBrakeFlaresGroupRef = useRef<THREE.Group>(null);
   const exhaustFlamesGroupRef = useRef<THREE.Group>(null);
+  const f1DrsFlapRef = useRef<THREE.Group>(null);
+  const drsAngleRef = useRef(0.32);
   const leftSpotRef = useRef<THREE.SpotLight>(null);
   const rightSpotRef = useRef<THREE.SpotLight>(null);
   const centerSpotRef = useRef<THREE.SpotLight>(null);
@@ -763,6 +769,16 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
     });
     const feNormalColor = new THREE.Color('#06b6d4');
     const feAttackColor = new THREE.Color('#e879f9');
+    const drsLedMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      emissive: '#10b981',
+      emissiveIntensity: 0.08,
+      roughness: 0.2,
+      metalness: 0.3,
+      toneMapped: false,
+    });
+    const drsOffColor = new THREE.Color('#1e293b');
+    const drsOnColor = new THREE.Color('#34d399');
 
     return {
       headlightMat,
@@ -795,6 +811,9 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
       feHaloLedMat,
       feNormalColor,
       feAttackColor,
+      drsLedMat,
+      drsOffColor,
+      drsOnColor,
     };
   }, []);
 
@@ -821,6 +840,7 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
         lightAssets.rotorMat.dispose();
         lightAssets.exhaustFlameMat.dispose();
         lightAssets.feHaloLedMat.dispose();
+        lightAssets.drsLedMat.dispose();
       }, 0);
     };
   }, [lightAssets]);
@@ -942,6 +962,16 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
       lightAssets.feHaloLedMat.emissive.copy(lightAssets.feNormalColor);
       lightAssets.feHaloLedMat.emissiveIntensity = 1.2;
     }
+
+    // 8. F1 DRS rear wing flap & green actuator LED animation
+    const isDrsOpen = carClass === 'f1' && Boolean(drsActiveRef?.current ?? drsActive);
+    const targetDrsAng = isDrsOpen ? 0.02 : 0.32;
+    drsAngleRef.current = THREE.MathUtils.lerp(drsAngleRef.current, targetDrsAng, Math.min(1, dt * 16));
+    if (f1DrsFlapRef.current) {
+      f1DrsFlapRef.current.rotation.x = drsAngleRef.current;
+    }
+    lightAssets.drsLedMat.color.copy(isDrsOpen ? lightAssets.drsOnColor : lightAssets.drsOffColor);
+    lightAssets.drsLedMat.emissiveIntensity = isDrsOpen ? 3.8 : 0.08;
   });
 
   // Shared module-level sculpted 3D geometries cached per car class (never disposed per instance)
@@ -1052,9 +1082,16 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.42} metalness={0.35} />
           </mesh>
           {[-0.94, 0.94].map((sx, i) => (
-            <mesh key={`fl_edge_${i}`} position={[sx, -0.11, -0.1]} castShadow>
+            <mesh key={`fl_edge_${i}`} position={[sx, -0.11, -0.1]}>
               <boxGeometry args={[0.06, 0.08, 3.1]} />
               <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.5} />
+            </mesh>
+          ))}
+          {/* Front wheel brake-duct aero winglets */}
+          {[-0.92, 0.92].map((dx, i) => (
+            <mesh key={`f1_bd_${i}`} position={[dx, 0.22, 1.18]} rotation={[0.18, dx < 0 ? 0.2 : -0.2, 0]}>
+              <boxGeometry args={[0.04, 0.26, 0.36]} />
+              <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.4} />
             </mesh>
           ))}
 
@@ -1119,17 +1156,17 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
               <boxGeometry args={[2.24, 0.045, 0.52]} />
               <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.38} metalness={0.35} />
             </mesh>
-            <mesh position={[0, 0.045, -0.06]} rotation={[-0.16, 0, 0]} castShadow>
+            <mesh position={[0, 0.045, -0.06]} rotation={[-0.16, 0, 0]}>
               <boxGeometry args={[2.16, 0.035, 0.28]} />
               <meshPhysicalMaterial color={color} roughness={0.18} metalness={0.34} clearcoat={1.0} clearcoatRoughness={0.08} />
             </mesh>
-            <mesh position={[0, 0.085, -0.14]} rotation={[-0.26, 0, 0]} castShadow>
+            <mesh position={[0, 0.085, -0.14]} rotation={[-0.26, 0, 0]}>
               <boxGeometry args={[2.08, 0.03, 0.20]} />
               <meshPhysicalMaterial color="#f8fafc" roughness={0.2} clearcoat={0.8} clearcoatRoughness={0.1} />
             </mesh>
             {[-1.11, 1.11].map((ex, i) => (
               <group key={`fw_ep_${i}`} position={[ex, 0.16, -0.02]}>
-                <mesh rotation={[0, 0, ex < 0 ? 0.12 : -0.12]} castShadow>
+                <mesh rotation={[0, 0, ex < 0 ? 0.12 : -0.12]}>
                   <boxGeometry args={[0.05, 0.36, 0.64]} />
                   <meshPhysicalMaterial color={color} roughness={0.18} metalness={0.34} clearcoat={1.0} clearcoatRoughness={0.08} />
                 </mesh>
@@ -1157,12 +1194,17 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
                 <boxGeometry args={[0.40, 0.18, 0.06]} />
                 <meshStandardMaterial color="#020617" roughness={0.9} />
               </mesh>
+              {/* Sidepod undercut intake vane */}
+              <mesh position={[s * 0.22, -0.03, 0.72]} rotation={[0, s * -0.12, 0]}>
+                <boxGeometry args={[0.035, 0.16, 0.56]} />
+                <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.4} />
+              </mesh>
               {/* F1 Wing Mirror & Stay */}
               <mesh position={[s * 0.02, 0.31, 0.64]}>
                 <boxGeometry args={[0.20, 0.025, 0.05]} />
                 <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.4} />
               </mesh>
-              <mesh position={[s * 0.08, 0.35, 0.64]} castShadow>
+              <mesh position={[s * 0.08, 0.35, 0.64]}>
                 <boxGeometry args={[0.16, 0.08, 0.10]} />
                 <meshPhysicalMaterial color={color} roughness={0.18} metalness={0.34} clearcoat={1.0} clearcoatRoughness={0.08} />
               </mesh>
@@ -1183,11 +1225,11 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             <meshPhysicalMaterial color="#070b14" roughness={0.04} metalness={0.22} clearcoat={1.0} clearcoatRoughness={0.03} />
           </mesh>
           {/* Halo Central Pylon & Curved Carbon Arch */}
-          <mesh position={[0, 0.55, 0.54]} rotation={[0.45, 0, 0]} castShadow>
+          <mesh position={[0, 0.55, 0.54]} rotation={[0.45, 0, 0]}>
             <cylinderGeometry args={[0.032, 0.038, 0.30, 10]} />
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.28} metalness={0.65} />
           </mesh>
-          <mesh position={[0, 0.64, 0.20]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <mesh position={[0, 0.64, 0.20]} rotation={[Math.PI / 2, 0, 0]}>
             <torusGeometry args={[0.32, 0.042, 10, 22, Math.PI * 1.15]} />
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.28} metalness={0.65} />
           </mesh>
@@ -1211,7 +1253,11 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             <boxGeometry args={[0.05, 0.40, 1.15]} />
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.4} />
           </mesh>
-          {/* Central Turbo Exhaust Pipe + Downshift Flame */}
+          {/* Central Turbo Exhaust Pipe + Metallic Surround + Downshift Flame */}
+          <mesh position={[0, 0.34, -1.90]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.105, 0.022, 8, 16]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.35} metalness={0.85} />
+          </mesh>
           <mesh position={[0, 0.34, -1.96]} rotation={[Math.PI / 2, 0, 0]}>
             <cylinderGeometry args={[0.09, 0.09, 0.24, 14]} />
             <meshStandardMaterial color="#64748b" roughness={0.25} metalness={0.9} />
@@ -1240,30 +1286,44 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             </React.Fragment>
           ))}
 
-          {/* 9. Sculpted DRS Rear Wing + Diffuser + FIA Rain Light */}
+          {/* 9. Sculpted DRS Rear Wing + Dual Beam Wing + Diffuser + FIA Rain Light */}
           <group position={[0, 0.64, -1.96]}>
             {[-0.18, 0.18].map((px, i) => (
-              <mesh key={`rw_p_${i}`} position={[px, -0.26, 0.10]} rotation={[0.18, 0, 0]} castShadow>
+              <mesh key={`rw_p_${i}`} position={[px, -0.26, 0.10]} rotation={[0.18, 0, 0]}>
                 <boxGeometry args={[0.05, 0.52, 0.28]} />
                 <meshStandardMaterial color="#0f172a" roughness={0.35} />
               </mesh>
             ))}
+            {/* Dual-element rear beam wing */}
+            <mesh position={[0, -0.36, -0.02]} rotation={[0.18, 0, 0]}>
+              <boxGeometry args={[1.38, 0.032, 0.24]} />
+              <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.42} />
+            </mesh>
+            <mesh position={[0, -0.28, -0.14]} rotation={[0.28, 0, 0]}>
+              <boxGeometry args={[1.34, 0.028, 0.18]} />
+              <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.42} />
+            </mesh>
             <mesh position={[0, 0.04, 0.02]} castShadow>
               <boxGeometry args={[1.92, 0.055, 0.44]} />
               <meshPhysicalMaterial color={color} roughness={0.18} metalness={0.34} clearcoat={1.0} clearcoatRoughness={0.08} />
             </mesh>
-            <mesh position={[0, 0.19, -0.14]} rotation={[0.32, 0, 0]} castShadow>
-              <boxGeometry args={[1.88, 0.045, 0.24]} />
-              <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.3} metalness={0.4} />
-            </mesh>
-            {/* DRS Actuator Pod */}
+            <group ref={f1DrsFlapRef} position={[0, 0.19, -0.14]} rotation={[0.32, 0, 0]}>
+              <mesh castShadow>
+                <boxGeometry args={[1.88, 0.045, 0.24]} />
+                <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.3} metalness={0.4} />
+              </mesh>
+            </group>
+            {/* DRS Actuator Pod + Status LED */}
             <mesh position={[0, 0.14, -0.02]}>
               <boxGeometry args={[0.08, 0.14, 0.18]} />
               <meshStandardMaterial color="#f8fafc" />
             </mesh>
+            <mesh position={[0, 0.14, -0.115]} material={lightAssets.drsLedMat}>
+              <boxGeometry args={[0.06, 0.09, 0.02]} />
+            </mesh>
             {[-0.96, 0.96].map((ex, i) => (
               <React.Fragment key={`rw_ep_${i}`}>
-                <mesh position={[ex, -0.04, 0]} castShadow>
+                <mesh position={[ex, -0.04, 0]}>
                   <boxGeometry args={[0.045, 0.52, 0.62]} />
                   <meshPhysicalMaterial color={color} roughness={0.18} metalness={0.34} clearcoat={1.0} clearcoatRoughness={0.08} />
                 </mesh>
@@ -1317,11 +1377,16 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.38} metalness={0.42} />
           </mesh>
           {[-0.90, 0.90].map((sx, i) => (
-            <mesh key={`fe_edge_${i}`} position={[sx, -0.10, -0.08]} castShadow>
+            <mesh key={`fe_edge_${i}`} position={[sx, -0.10, -0.08]}>
               <boxGeometry args={[0.05, 0.07, 3.05]} />
               <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.32} metalness={0.5} />
             </mesh>
           ))}
+          {/* Sleek front nose splitter vane */}
+          <mesh position={[0, -0.15, 2.22]}>
+            <boxGeometry args={[1.56, 0.03, 0.26]} />
+            <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.32} metalness={0.45} />
+          </mesh>
 
           {/* 2. Sculpted Monocoque & Wedge Nose */}
           <mesh geometry={sculptedGeos.f1Body} castShadow receiveShadow>
@@ -1378,12 +1443,12 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
               <boxGeometry args={[2.14, 0.045, 0.48]} />
               <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.42} />
             </mesh>
-            <mesh position={[0, 0.045, -0.05]} rotation={[-0.18, 0, 0]} castShadow>
+            <mesh position={[0, 0.045, -0.05]} rotation={[-0.18, 0, 0]}>
               <boxGeometry args={[2.06, 0.035, 0.26]} />
               <meshPhysicalMaterial color={color} roughness={0.14} metalness={0.42} clearcoat={1.0} clearcoatRoughness={0.06} />
             </mesh>
             {[-1.06, 1.06].map((ex, i) => (
-              <mesh key={`fe_fw_ep_${i}`} position={[ex, 0.15, -0.02]} rotation={[0, 0, ex < 0 ? 0.14 : -0.14]} castShadow>
+              <mesh key={`fe_fw_ep_${i}`} position={[ex, 0.15, -0.02]} rotation={[0, 0, ex < 0 ? 0.14 : -0.14]}>
                 <boxGeometry args={[0.05, 0.32, 0.58]} />
                 <meshPhysicalMaterial color={secondaryColor} roughness={0.16} metalness={0.45} clearcoat={1.0} />
               </mesh>
@@ -1391,13 +1456,13 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
           </group>
           {/* Sleek Front Wheel Aero Fairing Shields */}
           {[-0.96, 0.96].map((fx, i) => (
-            <mesh key={`fe_fair_${i}`} position={[fx, 0.32, 1.24]} rotation={[0.15, fx < 0 ? 0.08 : -0.08, 0]} castShadow>
+            <mesh key={`fe_fair_${i}`} position={[fx, 0.32, 1.24]} rotation={[0.15, fx < 0 ? 0.08 : -0.08, 0]}>
               <boxGeometry args={[0.14, 0.38, 0.62]} />
               <meshPhysicalMaterial color={color} roughness={0.16} metalness={0.4} clearcoat={1.0} />
             </mesh>
           ))}
 
-          {/* 4. Sculpted Electric Sidepods + Glowing LED Energy Strips */}
+          {/* 4. Sculpted Electric Sidepods + Glowing LED Energy Strips + Aero Winglets */}
           {[-1, 1].map((s) => (
             <group key={`fe_sp_${s}`} position={[s * 0.64, 0.02, 0]}>
               <mesh geometry={sculptedGeos.f1Sidepod} rotation={[0, s * -0.05, 0]} castShadow receiveShadow>
@@ -1406,11 +1471,15 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
               <mesh position={[s * 0.24, 0.13, -0.04]} rotation={[0.08, s * -0.05, 0]} material={lightAssets.feHaloLedMat}>
                 <boxGeometry args={[0.032, 0.065, 1.90]} />
               </mesh>
+              <mesh position={[s * 0.26, -0.02, 0.62]} rotation={[0, s * -0.14, 0]}>
+                <boxGeometry args={[0.03, 0.14, 0.44]} />
+                <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.32} metalness={0.45} />
+              </mesh>
               <mesh position={[s * 0.02, 0.30, 0.64]}>
                 <boxGeometry args={[0.20, 0.025, 0.05]} />
                 <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.4} />
               </mesh>
-              <mesh position={[s * 0.08, 0.34, 0.64]} castShadow>
+              <mesh position={[s * 0.08, 0.34, 0.64]}>
                 <boxGeometry args={[0.16, 0.075, 0.10]} />
                 <meshPhysicalMaterial color={secondaryColor} roughness={0.16} clearcoat={1.0} />
               </mesh>
@@ -1493,6 +1562,10 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             <boxGeometry args={[1.42, 0.16, 0.16]} />
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.55} />
           </mesh>
+          {/* Rear diffuser electric energy LED strip */}
+          <mesh position={[0, -0.10, -2.105]} material={lightAssets.feHaloLedMat}>
+            <boxGeometry args={[1.28, 0.035, 0.03]} />
+          </mesh>
           <mesh position={[0, 0.02, -2.08]} material={lightAssets.tailRunningMat}>
             <boxGeometry args={[0.14, 0.20, 0.06]} />
           </mesh>
@@ -1538,12 +1611,29 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
                 <boxGeometry args={[0.14, 0.03, 0.05]} />
                 <meshStandardMaterial color="#0f172a" roughness={0.5} />
               </mesh>
-              <mesh castShadow>
+              <mesh>
                 <boxGeometry args={[0.14, 0.08, 0.10]} />
                 <meshPhysicalMaterial color={color} roughness={0.18} metalness={0.34} clearcoat={1.0} clearcoatRoughness={0.08} />
               </mesh>
             </group>
           ))}
+          {/* Interior Rally Roll-Cage Silhouette + Hood Cooling Louvers + Whip Antenna */}
+          {[-0.48, 0.48].map((rx, i) => (
+            <mesh key={`r_cage_${i}`} position={[rx, 1.02, -0.45]} rotation={[0.18, 0, 0]}>
+              <cylinderGeometry args={[0.028, 0.028, 0.65, 8]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.45} metalness={0.5} />
+            </mesh>
+          ))}
+          {[-0.36, 0.36].map((lx, i) => (
+            <mesh key={`r_louv_${i}`} position={[lx, 0.72, 1.38]} rotation={[0.08, 0, 0]}>
+              <boxGeometry args={[0.26, 0.022, 0.42]} />
+              <meshStandardMaterial color="#0f172a" roughness={0.55} />
+            </mesh>
+          ))}
+          <mesh position={[-0.45, 1.62, -0.95]} rotation={[-0.14, 0, 0]}>
+            <cylinderGeometry args={[0.008, 0.012, 0.64, 6]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.4} metalness={0.8} />
+          </mesh>
           {/* Twin WRC Racing Stripes (Hood + Roof + Tailgate + Side Doors) */}
           {[-0.22, 0.22].map((sx, i) => (
             <React.Fragment key={`r_str_${i}`}>
@@ -1584,11 +1674,21 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             </mesh>
           ))}
 
-          {/* Aluminium Front Skidplate + Lower Bumper Fog Lamps + Expanded 6-Lamp WRC Rally Pod */}
-          <mesh position={[0, 0.18, 2.25]} rotation={[-0.25, 0, 0]} castShadow>
+          {/* Aluminium Front Skidplate + Tubular Bull-Bar + Lower Bumper Fog Lamps + Expanded 6-Lamp WRC Rally Pod */}
+          <mesh position={[0, 0.18, 2.25]} rotation={[-0.25, 0, 0]}>
             <boxGeometry args={[1.45, 0.14, 0.24]} />
             <meshStandardMaterial color="#cbd5e1" roughness={0.35} metalness={0.8} />
           </mesh>
+          <mesh position={[0, 0.42, 2.34]}>
+            <boxGeometry args={[1.18, 0.04, 0.04]} />
+            <meshStandardMaterial color="#cbd5e1" roughness={0.3} metalness={0.85} />
+          </mesh>
+          {[-0.46, 0.46].map((bx, i) => (
+            <mesh key={`r_bbar_${i}`} position={[bx, 0.30, 2.34]}>
+              <boxGeometry args={[0.04, 0.28, 0.04]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.3} metalness={0.85} />
+            </mesh>
+          ))}
           {/* 2x Lower Bumper Rally Fog Lamps */}
           {[-0.70, 0.70].map((fx, i) => (
             <group key={`bfog_${i}`} position={[fx, 0.30, 2.26]}>
@@ -1602,7 +1702,7 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             </group>
           ))}
           {/* Expanded Wide Carbon Hood Rally Light Pod (4 Forward + 2 Outward Cornering) */}
-          <mesh position={[0, 0.71, 1.90]} castShadow>
+          <mesh position={[0, 0.71, 1.90]}>
             <boxGeometry args={[1.28, 0.15, 0.24]} />
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.34} metalness={0.32} />
           </mesh>
@@ -1631,11 +1731,11 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
           ))}
 
           {/* Roof Air Scoop (shifted back to clear Roof Light Bar) + 4-Lamp Roof Light Bar + Door Number Panels */}
-          <mesh position={[0, 1.34, -0.22]} castShadow>
+          <mesh position={[0, 1.34, -0.22]}>
             <boxGeometry args={[0.42, 0.11, 0.58]} />
             <meshStandardMaterial color="#0f172a" roughness={0.25} />
           </mesh>
-          <mesh position={[0, 1.33, 0.16]} castShadow>
+          <mesh position={[0, 1.33, 0.16]}>
             <boxGeometry args={[1.18, 0.04, 0.10]} />
             <meshStandardMaterial color="#090d16" roughness={0.35} />
           </mesh>
@@ -1647,7 +1747,7 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
           ))}
           {[-0.42, -0.14, 0.14, 0.42].map((rx, i) => (
             <group key={`rbar_${i}`} position={[rx, 1.41, 0.20]}>
-              <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <mesh rotation={[Math.PI / 2, 0, 0]}>
                 <cylinderGeometry args={[0.085, 0.085, 0.11, 14]} />
                 <meshStandardMaterial color="#0f172a" roughness={0.35} />
               </mesh>
@@ -1835,11 +1935,18 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
                 <boxGeometry args={[0.14, 0.03, 0.05]} />
                 <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.3} />
               </mesh>
-              <mesh castShadow>
+              <mesh>
                 <boxGeometry args={[0.14, 0.075, 0.11]} />
                 <meshPhysicalMaterial color={color} roughness={0.14} metalness={0.42} clearcoat={1.0} clearcoatRoughness={0.05} />
               </mesh>
             </group>
+          ))}
+          {/* Interior Neon-Accented Roll-Cage Bar Silhouette */}
+          {[-0.46, 0.46].map((rx, i) => (
+            <mesh key={`d_cage_${i}`} position={[rx, 0.90, -0.44]} rotation={[0.25, 0, 0]}>
+              <cylinderGeometry args={[0.028, 0.028, 0.58, 8]} />
+              <meshStandardMaterial color="#a855f7" emissive="#a855f7" emissiveIntensity={0.45} roughness={0.3} metalness={0.5} />
+            </mesh>
           ))}
           {/* JDM Offset Gold/White Livery Stripes (Hood + Roof + Side Doors) */}
           {[-0.18, 0.18].map((sx, i) => (
@@ -1863,10 +1970,14 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
           {/* Extra-Wide Riveted Overfenders */}
           <FenderArches flareColor={color} flareWidth={0.24} />
 
-          {/* Exposed Front-Mount Intercooler (FMIC) + Blue Silicone Couplers + Splitter */}
-          <mesh position={[0, 0.10, 2.32]} castShadow>
+          {/* Exposed Front-Mount Intercooler (FMIC) + Blue Silicone Couplers + Splitter + Red Tow Strap */}
+          <mesh position={[0, 0.10, 2.32]}>
             <boxGeometry args={[2.08, 0.05, 0.38]} />
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.36} metalness={0.3} />
+          </mesh>
+          <mesh position={[0.42, 0.14, 2.50]} rotation={[0.25, 0, 0]}>
+            <boxGeometry args={[0.08, 0.025, 0.18]} />
+            <meshStandardMaterial color="#ef4444" roughness={0.55} />
           </mesh>
           <mesh position={[0, 0.26, 2.31]}>
             <boxGeometry args={[0.88, 0.22, 0.08]} />
@@ -1879,11 +1990,17 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             </mesh>
           ))}
 
-          {/* Carbon Vented Hood + Angry-Eye JDM LED Headlights + Lower Bumper LED Strips */}
+          {/* Carbon Vented Hood + Louvers + Angry-Eye JDM LED Headlights + Lower Bumper LED Strips */}
           <mesh position={[0, 0.64, 1.48]} rotation={[0.09, 0, 0]}>
             <boxGeometry args={[1.18, 0.03, 1.25]} />
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.3} metalness={0.35} />
           </mesh>
+          {[-0.30, 0.30].map((lx, i) => (
+            <mesh key={`d_louv_${i}`} position={[lx, 0.665, 1.56]} rotation={[0.09, 0, 0]}>
+              <boxGeometry args={[0.32, 0.02, 0.36]} />
+              <meshStandardMaterial color="#020617" roughness={0.65} />
+            </mesh>
+          ))}
           {[-0.72, 0.72].map((hx, idx) => (
             <React.Fragment key={`d_hl_${idx}`}>
               <mesh
@@ -1926,7 +2043,7 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
           {/* Side Skirts + Neon Underglow Accent Strip */}
           {[-0.98, 0.98].map((sx, i) => (
             <React.Fragment key={`dsk_${i}`}>
-              <mesh position={[sx, 0.13, 0.08]} castShadow>
+              <mesh position={[sx, 0.13, 0.08]}>
                 <boxGeometry args={[0.16, 0.08, 2.22]} />
                 <meshStandardMaterial color="#090d16" roughness={0.4} />
               </mesh>
@@ -1972,12 +2089,28 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
               material={lightAssets.brakeFlareMat}
             />
           </group>
-          {/* Angled Titanium Shotgun Exhausts */}
-          {[0.58, 0.72].map((ex, i) => (
-            <mesh key={`bpipe_${i}`} position={[ex, 0.20, -2.32]} rotation={[Math.PI / 2 - 0.18, 0, -0.15]}>
-              <cylinderGeometry args={[0.065, 0.065, 0.28, 12]} />
-              <meshStandardMaterial color="#38bdf8" metalness={0.95} roughness={0.14} />
+          {/* Multi-strake Rear Diffuser + Angled Titanium Shotgun Exhausts */}
+          <mesh position={[0, 0.16, -2.26]}>
+            <boxGeometry args={[1.64, 0.18, 0.14]} />
+            <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.42} metalness={0.32} />
+          </mesh>
+          {[-0.56, -0.28, 0, 0.28, 0.56].map((fx, i) => (
+            <mesh key={`d_diff_${i}`} position={[fx, 0.14, -2.31]}>
+              <boxGeometry args={[0.03, 0.18, 0.16]} />
+              <meshStandardMaterial color="#090d16" roughness={0.45} />
             </mesh>
+          ))}
+          {[0.58, 0.72].map((ex, i) => (
+            <React.Fragment key={`bpipe_${i}`}>
+              <mesh position={[ex, 0.20, -2.32]} rotation={[Math.PI / 2 - 0.18, 0, -0.15]}>
+                <cylinderGeometry args={[0.065, 0.065, 0.28, 12]} />
+                <meshStandardMaterial color="#38bdf8" metalness={0.95} roughness={0.14} />
+              </mesh>
+              <mesh position={[ex - 0.02, 0.225, -2.45]} rotation={[Math.PI / 2 - 0.18, 0, -0.15]}>
+                <torusGeometry args={[0.065, 0.012, 8, 14]} />
+                <meshStandardMaterial color="#a855f7" emissive="#6366f1" emissiveIntensity={0.4} metalness={0.95} roughness={0.15} />
+              </mesh>
+            </React.Fragment>
           ))}
           <group ref={exhaustFlamesGroupRef} visible={false}>
             {[0.58, 0.72].map((ex, i) => (
@@ -2031,11 +2164,28 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
                 <boxGeometry args={[0.14, 0.025, 0.05]} />
                 <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.3} />
               </mesh>
-              <mesh castShadow>
+              <mesh>
                 <boxGeometry args={[0.15, 0.07, 0.11]} />
                 <meshPhysicalMaterial color={color} roughness={0.14} metalness={0.42} clearcoat={1.0} clearcoatRoughness={0.05} />
               </mesh>
             </group>
+          ))}
+          {/* GT3 Interior Roll-Cage Bars, Carbon Hood Vent & Rear-Quarter Brake Scoops */}
+          {[-0.48, 0.48].map((rx, i) => (
+            <mesh key={`gt_cage_${i}`} position={[rx, 0.96, -0.45]} rotation={[0.22, 0, 0]}>
+              <cylinderGeometry args={[0.026, 0.026, 0.62, 8]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.4} metalness={0.6} />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.68, 1.48]} rotation={[0.10, 0, 0]}>
+            <boxGeometry args={[0.72, 0.03, 0.44]} />
+            <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.35} metalness={0.4} />
+          </mesh>
+          {[-0.95, 0.95].map((sx, i) => (
+            <mesh key={`gt_scoop_${i}`} position={[sx, 0.62, -0.78]} rotation={[0, sx < 0 ? 0.12 : -0.12, 0]}>
+              <boxGeometry args={[0.09, 0.18, 0.46]} />
+              <meshStandardMaterial color="#020617" roughness={0.85} />
+            </mesh>
           ))}
 
           <FenderArches flareColor={color} flareWidth={0.20} />
@@ -2059,14 +2209,20 @@ export const Car3D = React.memo(React.forwardRef<THREE.Group, Car3DProps>(({
             </mesh>
           ))}
 
-          {/* Carbon Front Splitter, Diveplanes (Canards) & Side Skirts */}
+          {/* Carbon Front Splitter, Support Struts, Diveplanes (Canards) & Side Skirts */}
           <mesh position={[0, 0.11, 2.28]} castShadow>
             <boxGeometry args={[2.04, 0.05, 0.36]} />
             <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.38} metalness={0.3} />
           </mesh>
+          {[-0.45, 0.45].map((sx, i) => (
+            <mesh key={`gt_str_${i}`} position={[sx, 0.21, 2.34]} rotation={[-0.25, 0, 0]}>
+              <boxGeometry args={[0.024, 0.22, 0.035]} />
+              <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.2} />
+            </mesh>
+          ))}
           {[-0.96, 0.96].map((sx, i) => (
             <React.Fragment key={`gt_aero_${i}`}>
-              <mesh position={[sx, 0.14, 0.08]} castShadow>
+              <mesh position={[sx, 0.14, 0.08]}>
                 <boxGeometry args={[0.14, 0.10, 2.18]} />
                 <meshStandardMaterial color="#ffffff" map={carbonTex} roughness={0.38} metalness={0.3} />
               </mesh>

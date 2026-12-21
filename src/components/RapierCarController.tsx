@@ -6,8 +6,9 @@ import { SplineNode, RoadBranch, PitStopZonePoint, computePitStopZones, computeE
 import { bermaWidth } from '../trackCorridor';
 import { SurfaceType, SpeedPreset } from '../physics';
 import { Car3D, CarClass } from './Car3D';
-import { publishTelemetry, TelemetryData, PitStopStatus, RaceStartPhase, CornerWarningLevel, registerStartCountdownHandler } from '../telemetryStore';
+import { publishTelemetry, TelemetryData, PitStopStatus, RaceStartPhase, CornerWarningLevel, registerStartCountdownHandler, liveCarMotion } from '../telemetryStore';
 import { carSoundEngine, toggleAudioMuted } from '../soundEngine';
+import { CarParticles3D, ParticleEmitterApi } from './CarParticles3D';
 import type { LocalCarNetSample } from '../multiplayer/types';
 import { pollGamepadDrivingInput } from '../gamepadInput';
 import {
@@ -55,6 +56,16 @@ const TIRE_SURFACE_WEAR_PER_SEC: Record<SurfaceType, number> = {
   GRASS: 0.40,
   SAND: 0.65,
   GRAVEL: 0.90,
+};
+
+const SURFACE_GRIP_BASE: Record<SurfaceType, number> = {
+  TRACK: 1.0,
+  CURB: 0.98,
+  CURB_WIDE: 0.94,
+  CURB_APEX: 0.90,
+  GRASS: 0.72,
+  SAND: 0.58,
+  GRAVEL: 0.50,
 };
 
 function isPointInsideZoneStrip(
@@ -137,8 +148,8 @@ export const CAR_CLASS_DEFAULTS: Record<CarClass, CarTuning & { label: string; c
     label: '🏎️ Fórmula 1',
     maxSpeedKmh: 420,
     accelForce: 56,
-    lateralGrip: 18.5,
-    steerRate: 2.35,
+    lateralGrip: 20.0,
+    steerRate: 2.20,
     brakeForce: 2.15,
     suspensionStiffness: 56,
     suspensionDamper: 14.5,
@@ -152,8 +163,8 @@ export const CAR_CLASS_DEFAULTS: Record<CarClass, CarTuning & { label: string; c
     label: '⚡ Fórmula E',
     maxSpeedKmh: 330,
     accelForce: 54,
-    lateralGrip: 15.0,
-    steerRate: 2.45,
+    lateralGrip: 16.5,
+    steerRate: 2.30,
     brakeForce: 2.05,
     suspensionStiffness: 50,
     suspensionDamper: 13.0,
@@ -167,9 +178,9 @@ export const CAR_CLASS_DEFAULTS: Record<CarClass, CarTuning & { label: string; c
     label: '🏁 GT Racing',
     maxSpeedKmh: 310,
     accelForce: 39,
-    lateralGrip: 12.0,
+    lateralGrip: 13.5,
     steerRate: 2.15,
-    brakeForce: 1.60,
+    brakeForce: 1.70,
     suspensionStiffness: 46,
     suspensionDamper: 12.0,
     suspensionTravel: 1.10,
@@ -182,9 +193,9 @@ export const CAR_CLASS_DEFAULTS: Record<CarClass, CarTuning & { label: string; c
     label: '🌲 Rally WRC',
     maxSpeedKmh: 255,
     accelForce: 45,
-    lateralGrip: 7.5,
-    steerRate: 2.55,
-    brakeForce: 1.35,
+    lateralGrip: 9.5,
+    steerRate: 2.40,
+    brakeForce: 1.48,
     suspensionStiffness: 32,
     suspensionDamper: 8.8,
     suspensionTravel: 1.32,
@@ -197,9 +208,9 @@ export const CAR_CLASS_DEFAULTS: Record<CarClass, CarTuning & { label: string; c
     label: '🔥 Drift Pro',
     maxSpeedKmh: 270,
     accelForce: 42,
-    lateralGrip: 3.6,
-    steerRate: 2.95,
-    brakeForce: 1.25,
+    lateralGrip: 6.8,
+    steerRate: 2.55,
+    brakeForce: 1.40,
     suspensionStiffness: 42,
     suspensionDamper: 10.5,
     suspensionTravel: 1.10,
@@ -214,16 +225,67 @@ const CLASS_HANDLING: Record<CarClass, {
   baseMaxLatAccel: number;
   aeroLatAccelAt300: number;
   yawGripHeadroom: number;
-  offTrackGripDrop: number;
+  maxDriftAngleRad: number;
+  selfAlignStrength: number;
+  offTrackGripScale: number;
   scrubDrag: number;
   aeroDragCoeff: number;
   aeroBrakeAt300: number;
 }> = {
-  f1:    { baseMaxLatAccel: 34, aeroLatAccelAt300: 26, yawGripHeadroom: 0.98, offTrackGripDrop: 0.12, scrubDrag: 0.45, aeroDragCoeff: 0.00072, aeroBrakeAt300: 18.0 },
-  fe:    { baseMaxLatAccel: 30, aeroLatAccelAt300: 17, yawGripHeadroom: 1.00, offTrackGripDrop: 0.09, scrubDrag: 0.35, aeroDragCoeff: 0.00055, aeroBrakeAt300: 12.0 },
-  gt:    { baseMaxLatAccel: 26, aeroLatAccelAt300: 11, yawGripHeadroom: 1.05, offTrackGripDrop: 0.09, scrubDrag: 0.35, aeroDragCoeff: 0.00040, aeroBrakeAt300: 6.5 },
-  rally: { baseMaxLatAccel: 22, aeroLatAccelAt300: 5,  yawGripHeadroom: 1.28, offTrackGripDrop: 0.04, scrubDrag: 0.22, aeroDragCoeff: 0.00038, aeroBrakeAt300: 2.5 },
-  drift: { baseMaxLatAccel: 17, aeroLatAccelAt300: 3,  yawGripHeadroom: 1.85, offTrackGripDrop: 0.07, scrubDrag: 0.16, aeroDragCoeff: 0.00032, aeroBrakeAt300: 1.5 },
+  f1:    { baseMaxLatAccel: 38, aeroLatAccelAt300: 28, yawGripHeadroom: 1.00, maxDriftAngleRad: 0.15, selfAlignStrength: 2.6, offTrackGripScale: 1.10, scrubDrag: 0.42, aeroDragCoeff: 0.00072, aeroBrakeAt300: 18.0 },
+  fe:    { baseMaxLatAccel: 34, aeroLatAccelAt300: 19, yawGripHeadroom: 1.02, maxDriftAngleRad: 0.18, selfAlignStrength: 2.4, offTrackGripScale: 1.00, scrubDrag: 0.34, aeroDragCoeff: 0.00055, aeroBrakeAt300: 12.0 },
+  gt:    { baseMaxLatAccel: 30, aeroLatAccelAt300: 13, yawGripHeadroom: 1.08, maxDriftAngleRad: 0.26, selfAlignStrength: 2.2, offTrackGripScale: 0.95, scrubDrag: 0.30, aeroDragCoeff: 0.00040, aeroBrakeAt300: 6.5 },
+  rally: { baseMaxLatAccel: 27, aeroLatAccelAt300: 7,  yawGripHeadroom: 1.18, maxDriftAngleRad: 0.38, selfAlignStrength: 1.9, offTrackGripScale: 0.50, scrubDrag: 0.20, aeroDragCoeff: 0.00038, aeroBrakeAt300: 2.5 },
+  drift: { baseMaxLatAccel: 25, aeroLatAccelAt300: 5,  yawGripHeadroom: 1.30, maxDriftAngleRad: 0.52, selfAlignStrength: 1.7, offTrackGripScale: 0.85, scrubDrag: 0.15, aeroDragCoeff: 0.00032, aeroBrakeAt300: 1.5 },
+};
+
+const SPEED_PRESET_TUNING: Record<
+  SpeedPreset,
+  Record<CarClass, {
+    speedScale: number;
+    accelScale: number;
+    gripScale: number;
+    alignScale: number;
+    driftAngleScale: number;
+  }>
+> = {
+  calm: {
+    f1:    { speedScale: 0.66, accelScale: 0.78, gripScale: 1.14, alignScale: 1.30, driftAngleScale: 0.78 },
+    fe:    { speedScale: 0.70, accelScale: 0.80, gripScale: 1.12, alignScale: 1.28, driftAngleScale: 0.80 },
+    gt:    { speedScale: 0.72, accelScale: 0.82, gripScale: 1.14, alignScale: 1.25, driftAngleScale: 0.80 },
+    rally: { speedScale: 0.76, accelScale: 0.84, gripScale: 1.18, alignScale: 1.30, driftAngleScale: 0.82 },
+    drift: { speedScale: 0.74, accelScale: 0.82, gripScale: 1.22, alignScale: 1.38, driftAngleScale: 0.80 },
+  },
+  sport: {
+    f1:    { speedScale: 0.86, accelScale: 0.95, gripScale: 1.02, alignScale: 1.05, driftAngleScale: 0.95 },
+    fe:    { speedScale: 0.88, accelScale: 0.96, gripScale: 1.02, alignScale: 1.05, driftAngleScale: 0.95 },
+    gt:    { speedScale: 0.88, accelScale: 0.96, gripScale: 1.02, alignScale: 1.05, driftAngleScale: 0.96 },
+    rally: { speedScale: 0.90, accelScale: 0.97, gripScale: 1.04, alignScale: 1.05, driftAngleScale: 0.96 },
+    drift: { speedScale: 0.88, accelScale: 0.95, gripScale: 1.05, alignScale: 1.08, driftAngleScale: 0.95 },
+  },
+  extreme: {
+    f1:    { speedScale: 1.05, accelScale: 1.06, gripScale: 0.96, alignScale: 0.92, driftAngleScale: 1.08 },
+    fe:    { speedScale: 1.04, accelScale: 1.05, gripScale: 0.96, alignScale: 0.92, driftAngleScale: 1.08 },
+    gt:    { speedScale: 1.05, accelScale: 1.05, gripScale: 0.95, alignScale: 0.90, driftAngleScale: 1.12 },
+    rally: { speedScale: 1.05, accelScale: 1.05, gripScale: 0.94, alignScale: 0.88, driftAngleScale: 1.15 },
+    drift: { speedScale: 1.06, accelScale: 1.06, gripScale: 0.94, alignScale: 0.88, driftAngleScale: 1.15 },
+  },
+};
+
+const SLIPSTREAM_BOOST: Record<CarClass, { speedMult: number; accelMult: number }> = {
+  f1:    { speedMult: 1.07, accelMult: 1.06 },
+  fe:    { speedMult: 1.05, accelMult: 1.05 },
+  gt:    { speedMult: 1.06, accelMult: 1.05 },
+  rally: { speedMult: 1.045, accelMult: 1.04 },
+  drift: { speedMult: 1.045, accelMult: 1.04 },
+};
+
+const BODY_FLEX_BY_CLASS: Record<CarClass, { pitchMax: number; rollMax: number }> = {
+  f1:    { pitchMax: 0.022, rollMax: 0.026 },
+  fe:    { pitchMax: 0.024, rollMax: 0.028 },
+  gt:    { pitchMax: 0.036, rollMax: 0.048 },
+  rally: { pitchMax: 0.052, rollMax: 0.068 },
+  drift: { pitchMax: 0.052, rollMax: 0.068 },
 };
 
 interface RapierCarControllerProps {
@@ -380,6 +442,18 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
   const lastIsRegeneratingRef = useRef(false);
   const lastIsChargingRef = useRef(false);
   const lastIsDraftingRef = useRef(false);
+  const drsAvailableRef = useRef(false);
+  const drsActiveRef = useRef(false);
+  const drsRequestedRef = useRef(false);
+  const lastPublishedDrsAvailRef = useRef(false);
+  const lastPublishedDrsActiveRef = useRef(false);
+  const lastPublishedDraftingRef = useRef(false);
+  const bodyPitchRef = useRef(0);
+  const bodyRollRef = useRef(0);
+  const camHeadingDirRef = useRef(new THREE.Vector3(0, 0, 1));
+  const particleApiRef = useRef<ParticleEmitterApi | null>(null);
+  const particleAccRef = useRef(0);
+  const sparkAccRef = useRef(0);
   const excursionEntrySpeedMsRef = useRef(0);
   const excursionMaxTierRef = useRef(0);
   const lastCollisionTimeRef = useRef(0);
@@ -562,6 +636,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
   useEffect(() => {
     return () => {
       carSoundEngine.silence();
+      liveCarMotion.active = false;
     };
   }, []);
 
@@ -582,12 +657,15 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
   const presetConfig = useMemo(() => {
     const def = CAR_CLASS_DEFAULTS[carClass];
     const base = carTuning || def;
-    const speedScale = speedPreset === 'calm' ? 0.65 : speedPreset === 'extreme' ? 1.05 : 0.85;
+    const pMod = SPEED_PRESET_TUNING[speedPreset][carClass];
     return {
-      maxSpeedKmh: Math.max(180, Math.round(base.maxSpeedKmh * speedScale)),
-      accelForce: base.accelForce,
-      reverseForce: Math.round(base.accelForce * 0.55),
+      maxSpeedKmh: Math.max(170, Math.round(base.maxSpeedKmh * pMod.speedScale)),
+      accelForce: Math.round(base.accelForce * pMod.accelScale),
+      reverseForce: Math.round(base.accelForce * pMod.accelScale * 0.55),
       lateralGrip: base.lateralGrip,
+      presetGripScale: pMod.gripScale,
+      presetAlignScale: pMod.alignScale,
+      presetDriftAngleScale: pMod.driftAngleScale,
       steerRate: base.steerRate,
       brakeForce: base.brakeForce ?? def.brakeForce,
       suspensionStiffness: base.suspensionStiffness ?? def.suspensionStiffness,
@@ -684,6 +762,12 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       lastIsRegeneratingRef.current = false;
       lastIsChargingRef.current = false;
       lastIsDraftingRef.current = false;
+      drsAvailableRef.current = false;
+      drsActiveRef.current = false;
+      drsRequestedRef.current = false;
+      bodyPitchRef.current = 0;
+      bodyRollRef.current = 0;
+      particleApiRef.current?.clear();
       excursionEntrySpeedMsRef.current = 0;
       excursionMaxTierRef.current = 0;
       pitStopTimerRef.current = 0;
@@ -763,6 +847,12 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
 
     excursionEntrySpeedMsRef.current = 0;
     excursionMaxTierRef.current = 0;
+    drsAvailableRef.current = false;
+    drsActiveRef.current = false;
+    drsRequestedRef.current = false;
+    bodyPitchRef.current = 0;
+    bodyRollRef.current = 0;
+    particleApiRef.current?.clear();
     pitStopTimerRef.current = 0;
     prevSpeedKmhRef.current = 0;
     flippedSecRef.current = 0;
@@ -826,6 +916,16 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
 
       if (k === 'm' && !e.repeat) {
         toggleAudioMuted();
+        return;
+      }
+
+      if (
+        (k === 'e' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') &&
+        !e.repeat &&
+        carClass === 'f1' &&
+        (drsAvailableRef.current || drsActiveRef.current)
+      ) {
+        drsRequestedRef.current = !drsRequestedRef.current;
         return;
       }
 
@@ -904,6 +1004,9 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
   const tmpCamForward = useMemo(() => new THREE.Vector3(), []);
   const tmpCamPivot = useMemo(() => new THREE.Vector3(), []);
   const tmpCamRayDir = useMemo(() => new THREE.Vector3(), []);
+  const tmpVelDir = useMemo(() => new THREE.Vector3(), []);
+  const tmpBlendFwd = useMemo(() => new THREE.Vector3(), []);
+  const tmpCamRight = useMemo(() => new THREE.Vector3(), []);
   const tmpCamRay = useMemo(
     () => new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }),
     [rapier]
@@ -1133,8 +1236,18 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       isAutoCoastStop && brake > 0.05 ? brake : 0
     );
     brakeLightRef.current = brakeLightVal;
-    const rawSteer = isHeldOnGrid || isAutoCoastStop ? 0 : (Math.abs(gpSteer) > 0.01 ? gpSteer : (kbLeft - kbRight));
-    steerRef.current = THREE.MathUtils.lerp(steerRef.current, rawSteer, Math.min(1, dt * 10));
+    const isGamepadSteer = Math.abs(gpSteer) > 0.01;
+    const rawSteer = isHeldOnGrid || isAutoCoastStop ? 0 : (isGamepadSteer ? gpSteer : (kbLeft - kbRight));
+    const preSpeedRatio = Math.min(1, (Math.abs(preFwdSpeed) * 3.6) / 320);
+    const isReturningOrCounter =
+      Math.abs(rawSteer) < Math.abs(steerRef.current) - 0.01 ||
+      (rawSteer !== 0 && Math.sign(rawSteer) !== Math.sign(steerRef.current));
+    const steerLerpRate = isReturningOrCounter
+      ? 18.0
+      : isGamepadSteer
+      ? 14.0 - 3.5 * preSpeedRatio
+      : 9.5 - 3.8 * preSpeedRatio;
+    steerRef.current = THREE.MathUtils.lerp(steerRef.current, rawSteer, Math.min(1, dt * steerLerpRate));
     visualSteerRef.current = steerRef.current * 0.42;
 
     // Safety net: check local window around cached spline index first, falling back to full scan only if needed
@@ -1322,7 +1435,82 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       carSoundEngine.playImpact(Math.min(1, speedDrop / 140), 'wall');
     }
 
-    // Formula E Energy, Regen, Slipstream, Attack Zone & Charge Zone updates
+    // Universal aerodynamic slipstream (Vácuo) for ALL car classes
+    let isDrafting = false;
+    if (!isHeldOnGrid && speedKmh > 75 && forwardSpeed > 15) {
+      const dots = nearbyCarDotsRef?.current;
+      if (dots) {
+        for (let di = 0; di < dots.length; di++) {
+          const d = dots[di];
+          if (d.isMe) continue;
+          if (typeof d.y === 'number' && Math.abs(d.y - t.y) > 4.5) continue;
+          const dx = d.x - t.x;
+          const dz = d.z - t.z;
+          const fwdDist = dx * tmpForward.x + dz * tmpForward.z;
+          const latDist = Math.abs(dx * tmpRight.x + dz * tmpRight.z);
+          if (fwdDist >= 4 && fwdDist <= 32 && latDist <= 3.8) {
+            isDrafting = true;
+            break;
+          }
+        }
+      }
+    }
+    lastIsDraftingRef.current = isDrafting;
+    const slipBoost = SLIPSTREAM_BOOST[carClass];
+    const draftSpeedMult = isDrafting ? slipBoost.speedMult : 1.0;
+    const draftAccelMult = isDrafting ? slipBoost.accelMult : 1.0;
+
+    // F1 DRS (Drag Reduction System) - straights only, auto-closes on braking/steering/curves
+    let drsAvailable = false;
+    let drsActive = false;
+    if (carClass === 'f1' && !isHeldOnGrid) {
+      let maxLocalKappa = 0;
+      const kappas = cornerCurvatureProfile.kappas;
+      const kCount = kappas.length;
+      const kStep = cornerCurvatureProfile.step;
+      const L = mainArcSampler.totalLen;
+      if (kCount > 0 && L > 25) {
+        const sNow = prevTrackSRef.current;
+        const spNow = mainArcSampler.sampleAt(sNow);
+        const dirSign = spNow.tx * tmpForward.x + spNow.tz * tmpForward.z >= 0 ? 1 : -1;
+        for (let d = 0; d <= 30; d += 6) {
+          const sSamp = sNow + dirSign * d;
+          if (!isClosedRef.current && (sSamp < 6 || sSamp > L - 6)) continue;
+          const wrapped = isClosedRef.current ? ((sSamp % L) + L) % L : sSamp;
+          const idx = isClosedRef.current
+            ? ((Math.round(wrapped / kStep) % kCount) + kCount) % kCount
+            : Math.max(0, Math.min(kCount - 1, Math.round(wrapped / kStep)));
+          if (kappas[idx] > maxLocalKappa) maxLocalKappa = kappas[idx];
+        }
+      }
+      drsAvailable =
+        speedKmh >= 145 &&
+        forwardSpeed > 35 &&
+        brake < 0.05 &&
+        !handbrake &&
+        Math.abs(steerRef.current) < 0.28 &&
+        currentTier === 0 &&
+        maxLocalKappa < 0.0085;
+      if (
+        brake > 0.05 ||
+        handbrake ||
+        Math.abs(steerRef.current) > 0.36 ||
+        currentTier >= 2 ||
+        maxLocalKappa > 0.011 ||
+        speedKmh < 120
+      ) {
+        drsRequestedRef.current = false;
+      }
+      drsActive = drsAvailable && drsRequestedRef.current;
+    } else {
+      drsRequestedRef.current = false;
+    }
+    drsAvailableRef.current = drsAvailable;
+    drsActiveRef.current = drsActive;
+    const drsSpeedMult = drsActive ? 1.09 : 1.0;
+    const drsAccelMult = drsActive ? 1.10 : 1.0;
+
+    // Formula E Energy, Regen, Attack Zone & Charge Zone updates
     let feSpeedMult = 1.0;
     let feAccelMult = 1.0;
     let feGripMult = 1.0;
@@ -1344,36 +1532,18 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       }
       const attackActive = attackModeRemainingRef.current > 0;
 
-      let isDrafting = false;
-      const dots = nearbyCarDotsRef?.current;
-      if (dots && speedKmh > 70) {
-        for (let di = 0; di < dots.length; di++) {
-          const d = dots[di];
-          if (d.isMe) continue;
-          if (typeof d.y === 'number' && Math.abs(d.y - t.y) > 4.5) continue;
-          const dx = d.x - t.x;
-          const dz = d.z - t.z;
-          const fwdDist = dx * tmpForward.x + dz * tmpForward.z;
-          const latDist = Math.abs(dx * tmpRight.x + dz * tmpRight.z);
-          if (fwdDist >= 4 && fwdDist <= 28 && latDist <= 3.8) {
-            isDrafting = true;
-            break;
-          }
-        }
-      }
-
       let isCharging = false;
       let isRegenerating = false;
       if (inChargeZone) {
-        batteryPctRef.current = Math.min(100, batteryPctRef.current + 14.0 * dt);
+        batteryPctRef.current = Math.min(100, batteryPctRef.current + 18.0 * dt);
         isCharging = true;
       } else if (throttle > 0.08) {
         const speedNorm = Math.max(0, Math.min(1, speedKmh / presetConfig.maxSpeedKmh));
         const drain =
-          2.25 *
+          0.62 *
           throttle *
           (0.45 + 0.55 * speedNorm) *
-          (attackActive ? 1.25 : 1.0) *
+          (attackActive ? 1.22 : 1.0) *
           (isDrafting ? 0.55 : 1.0) *
           dt;
         batteryPctRef.current = Math.max(0, batteryPctRef.current - drain);
@@ -1383,13 +1553,13 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         if (brake > 0.08) {
           batteryPctRef.current = Math.min(
             100,
-            batteryPctRef.current + 3.4 * brake * Math.min(1, speedKmh / 140) * dt
+            batteryPctRef.current + 2.8 * brake * Math.min(1, speedKmh / 120) * dt
           );
           isRegenerating = true;
-        } else if (throttle < 0.05 && speedKmh > 55) {
+        } else if (throttle < 0.05 && speedKmh > 40) {
           batteryPctRef.current = Math.min(
             100,
-            batteryPctRef.current + 1.1 * Math.min(1, speedKmh / 180) * dt
+            batteryPctRef.current + 1.35 * Math.min(1, speedKmh / 160) * dt
           );
           isRegenerating = true;
         }
@@ -1397,16 +1567,14 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
 
       lastIsChargingRef.current = isCharging;
       lastIsRegeneratingRef.current = isRegenerating;
-      lastIsDraftingRef.current = isDrafting;
 
       const ecoMult = batteryPctRef.current <= 0.5 ? 0.55 : 1.0;
-      feSpeedMult = ecoMult * (attackActive ? 1.14 : 1.0) * (isDrafting ? 1.04 : 1.0);
+      feSpeedMult = ecoMult * (attackActive ? 1.14 : 1.0);
       feAccelMult = ecoMult * (attackActive ? 1.22 : 1.0);
       feGripMult = attackActive ? 1.12 : 1.0;
     } else {
       lastIsChargingRef.current = false;
       lastIsRegeneratingRef.current = false;
-      lastIsDraftingRef.current = false;
     }
 
     if (isHeldOnGrid) {
@@ -1461,7 +1629,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       const tireWornT = tireHealthRef.current < 45 ? Math.min(1, (45 - tireHealthRef.current) / 25) : 0;
       const tireTopSpeedMult = 1.0 - 0.30 * tireWornT; // At 20% tires, wheelspin caps top speed to 70%
       const tireAccelMult = 1.0 - 0.28 * tireWornT;
-      const effectiveMaxSpeedKmh = presetConfig.maxSpeedKmh * engineSpeedMult * tireTopSpeedMult * feSpeedMult;
+      const effectiveMaxSpeedKmh = presetConfig.maxSpeedKmh * engineSpeedMult * tireTopSpeedMult * feSpeedMult * draftSpeedMult * drsSpeedMult;
       const effectiveMaxSpeedMs = effectiveMaxSpeedKmh / 3.6;
 
       // Off-track speed penalty: -5% per layer from White (-5%) through Gravel (-30%)
@@ -1484,7 +1652,10 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
 
       const handling = CLASS_HANDLING[carClass];
       const aeroSpeedRatio = Math.min(1.4, speedKmh / 300);
-      const surfaceGripMult = Math.max(0.35, 1.0 - handling.offTrackGripDrop * currentTier);
+      const surfaceGripMult = Math.max(
+        0.42,
+        1.0 - (1.0 - SURFACE_GRIP_BASE[currentSurface]) * handling.offTrackGripScale
+      );
       const brakeSurfaceMult = Math.max(0.55, surfaceGripMult);
       const maxBrakeDecel =
         (39.0 * presetConfig.brakeForce + handling.aeroBrakeAt300 * aeroSpeedRatio * aeroSpeedRatio) *
@@ -1504,7 +1675,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         }
       } else {
         if (throttle > 0) {
-          const maxDriveAccel = throttle * presetConfig.accelForce * engineAccelMult * tireAccelMult * feAccelMult;
+          const maxDriveAccel = throttle * presetConfig.accelForce * engineAccelMult * tireAccelMult * feAccelMult * draftAccelMult * drsAccelMult;
           if (forwardSpeed < activeCapMs) {
             const capAccel = Math.max(0, (activeCapMs - forwardSpeed) * 6.0 + Math.max(0, forwardSpeed) * 0.03);
             driveAccel = Math.min(maxDriveAccel, capAccel);
@@ -1528,7 +1699,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         if (throttle === 0 && brake === 0) {
           if (absFwd > 0.35) {
             const rollingAndEngine = 0.55 + absFwd * 0.012;
-            const aeroDrag = handling.aeroDragCoeff * forwardSpeed * absFwd;
+            const aeroDrag = handling.aeroDragCoeff * forwardSpeed * absFwd * (drsActive ? 0.65 : 1.0);
             driveAccel -= Math.sign(forwardSpeed) * rollingAndEngine + aeroDrag;
           } else {
             driveAccel -= forwardSpeed * 2.0;
@@ -1537,14 +1708,16 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       }
 
       const defaultClassGrip = CAR_CLASS_DEFAULTS[carClass].lateralGrip;
-      const gripRatio = Math.max(0.5, presetConfig.lateralGrip / Math.max(0.1, defaultClassGrip));
+      const effectiveLateralGrip = presetConfig.lateralGrip * presetConfig.presetGripScale;
+      const gripRatio = Math.max(0.5, effectiveLateralGrip / Math.max(0.1, defaultClassGrip));
+      // Smooth monotonic grip curve across the full slider (no cliff below midpoint)
       const maxLatAccel =
         (handling.baseMaxLatAccel + handling.aeroLatAccelAt300 * aeroSpeedRatio * aeroSpeedRatio) *
-        Math.pow(gripRatio, 1.15) *
+        Math.pow(gripRatio, 0.75) *
         tireGripMult *
         surfaceGripMult *
         feGripMult *
-        (handbrake ? 0.50 : 1.0);
+        (handbrake ? 0.58 : 1.0);
 
       // Induced scrub drag when sliding laterally
       if (Math.abs(lateralSpeed) > 1.5 && forwardSpeed > 2) {
@@ -1552,8 +1725,21 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       }
 
       // Lateral tire grip capped by class mechanical + aerodynamic friction limit
-      const gripBoost = gripRatio > 1.0 ? Math.pow(gripRatio, 0.5) : 1.0;
-      const baseGrip = (handbrake ? presetConfig.lateralGrip * 0.35 : presetConfig.lateralGrip * gripBoost) * tireGripMult * feGripMult;
+      const horizSpeed = Math.hypot(forwardSpeed, lateralSpeed);
+      const slipAngle = horizSpeed > 2.5 ? Math.atan2(lateralSpeed, Math.max(2.5, Math.abs(forwardSpeed))) : 0;
+      const absSlip = Math.abs(slipAngle);
+      const slipScaleFromSlider = 1.0 / Math.pow(gripRatio, 0.75);
+      const maxSlipRad = Math.min(
+        0.88,
+        handling.maxDriftAngleRad * presetConfig.presetDriftAngleScale * slipScaleFromSlider + (handbrake ? 0.22 : 0)
+      );
+
+      // Progressive lateral bite assist near/above drift envelope so slides carve around corners instead of washing out
+      const slipBiteBoost = absSlip > maxSlipRad * 0.7 ? 1.0 + Math.min(0.65, (absSlip - maxSlipRad * 0.7) * 1.4) : 1.0;
+      const baseGrip =
+        (handbrake ? effectiveLateralGrip * 0.45 : effectiveLateralGrip * slipBiteBoost) *
+        tireGripMult *
+        feGripMult;
       const activeGrip = baseGrip * surfaceGripMult;
       const rawLatAccel = -lateralSpeed * activeGrip;
       const clampedLatAccel = Math.max(-maxLatAccel, Math.min(maxLatAccel, rawLatAccel));
@@ -1566,21 +1752,45 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
 
       rb.applyImpulse({ x: fx, y: fy, z: fz }, true);
 
-      // Physics-bound speed-sensitive steering (prevents F1 from flicking sideways at 340+ km/h)
-      const speedFactor = Math.min(1.0, Math.abs(forwardSpeed) / 4.0);
+      // Physics-bound speed-sensitive steering with drift slip-angle envelope & caster self-alignment
+      const speedFactor = Math.min(1.0, horizSpeed / 4.0);
       const highSpeedDamp = 1.0 - Math.min(0.45, (speedKmh / 420) * 0.45);
       const reverseDir = forwardSpeed < -0.5 ? -1 : 1;
-      const rawYaw = steerRef.current * presetConfig.steerRate * highSpeedDamp * speedFactor * reverseDir;
-      const effectiveYawHeadroom =
-        gripRatio > 1.0
-          ? Math.max(0.95, handling.yawGripHeadroom / Math.pow(gripRatio, 0.7))
-          : handling.yawGripHeadroom;
-      const physMaxYaw = (maxLatAccel * effectiveYawHeadroom) / Math.max(8.0, Math.abs(forwardSpeed));
-      const maxAllowedYaw = physMaxYaw * (handbrake ? 1.55 : 1.0);
-      const rawTargetYaw = Math.max(-maxAllowedYaw, Math.min(maxAllowedYaw, rawYaw));
+      const steerVal = steerRef.current;
+      const shapedSteer = isGamepadSteer
+        ? steerVal
+        : Math.sign(steerVal) * (0.62 * Math.abs(steerVal) + 0.38 * steerVal * steerVal);
+      const rawYaw = shapedSteer * presetConfig.steerRate * highSpeedDamp * speedFactor * reverseDir;
+      const effectiveYawHeadroom = Math.max(0.96, handling.yawGripHeadroom / Math.pow(gripRatio, 0.45));
+      const physMaxYaw = (maxLatAccel * effectiveYawHeadroom) / Math.max(9.0, horizSpeed);
+      const maxAllowedYaw = physMaxYaw * (handbrake ? 1.38 : 1.0);
+      let targetSteerYaw = Math.max(-maxAllowedYaw, Math.min(maxAllowedYaw, rawYaw));
+
+      let combinedYaw = targetSteerYaw;
+      if (forwardSpeed > 2.0) {
+        // Left turn (yaw > 0) produces lateralSpeed < 0 -> slipAngle < 0.
+        // Thus targetSteerYaw * slipAngle < 0 means steering deeper into the slide.
+        const deepeningSlide = targetSteerYaw * slipAngle < 0;
+        if (deepeningSlide && absSlip > maxSlipRad * 0.45) {
+          const tLimit = Math.min(1, (absSlip - maxSlipRad * 0.45) / Math.max(0.08, maxSlipRad * 0.55));
+          const steadyCornerYaw = (maxLatAccel * 0.92) / Math.max(9.0, horizSpeed);
+          const allowedDeepenYaw = THREE.MathUtils.lerp(maxAllowedYaw, steadyCornerYaw, tLimit);
+          if (Math.abs(targetSteerYaw) > allowedDeepenYaw) {
+            targetSteerYaw = Math.sign(targetSteerYaw) * allowedDeepenYaw;
+          }
+        }
+        const steerEffort = Math.min(1, Math.abs(steerVal));
+        const passiveAlign = handling.selfAlignStrength * presetConfig.presetAlignScale * (1.0 - 0.65 * steerEffort);
+        const excessSlip = Math.max(0, absSlip - maxSlipRad);
+        const overSlipAlign = excessSlip > 0 ? Math.sign(slipAngle) * excessSlip * 4.5 : 0;
+        const alignYaw = slipAngle * passiveAlign + overSlipAlign;
+        const maxTotalYaw = Math.max(maxAllowedYaw * 1.35, 2.2);
+        combinedYaw = Math.max(-maxTotalYaw, Math.min(maxTotalYaw, targetSteerYaw + alignYaw));
+      }
+
       // Prevent forced steering yaw from torquing the rear/side through a wall right after impact
       const targetYawRate =
-        nowMs - lastWallContactMsRef.current < 160 ? rawTargetYaw * 0.25 : rawTargetYaw;
+        nowMs - lastWallContactMsRef.current < 160 ? combinedYaw * 0.25 : combinedYaw;
 
       tmpRollError.crossVectors(tmpUp, tmpAvgNormal);
       tmpNextAngVel
@@ -1828,7 +2038,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
       const aeroNow = Math.min(1.4, vCurr / 83.33);
       const effBrakeDecel = Math.max(
         10,
-        (presetConfig.brakeForce * 17.5 + handling.aeroBrakeAt300 * aeroNow * aeroNow * 0.5) * tireBrakeMult * 0.82
+        (presetConfig.brakeForce * 28.0 + handling.aeroBrakeAt300 * aeroNow * aeroNow * 0.5) * tireBrakeMult * 0.82
       );
 
       const sNow = prevTrackSRef.current;
@@ -1850,12 +2060,12 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
 
         // 2-step fixed-point estimate for max cornering speed with aero downforce
         let vCorner = Math.sqrt(
-          (handling.baseMaxLatAccel * Math.pow(gripRatio, 1.15) * tireGripMult) / kappa
+          (handling.baseMaxLatAccel * Math.pow(gripRatio, 0.75) * tireGripMult) / kappa
         );
         const aeroC = Math.min(1.3, vCorner / 83.33);
         const latAtCorner =
           (handling.baseMaxLatAccel + handling.aeroLatAccelAt300 * aeroC * aeroC) *
-          Math.pow(gripRatio, 1.15) *
+          Math.pow(gripRatio, 0.75) *
           tireGripMult;
         vCorner = Math.sqrt(latAtCorner / kappa);
 
@@ -1961,7 +2171,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
     gearRef.current = ac.gear;
     rpmNormRef.current = ac.rpmNorm;
 
-    // Visual wheel spin + lock tire bottom flush with detected road surface
+    // Visual wheel spin, chassis weight-transfer pitch/roll & tire bottom flush lock
     wheelRollRef.current += forwardSpeed * visDt * 1.5;
     if (visualGroupRef.current) {
       const tireBottom = carClass === 'f1' || carClass === 'fe' ? -0.06 : -0.02;
@@ -1972,6 +2182,110 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         visualGroupRef.current.position.y = THREE.MathUtils.lerp(visualGroupRef.current.position.y, targetVisY, 0.65);
       } else {
         visualGroupRef.current.position.y = THREE.MathUtils.lerp(visualGroupRef.current.position.y, 0.05, 0.15);
+      }
+      const flex = BODY_FLEX_BY_CLASS[carClass];
+      const targetPitch = isHeldOnGrid
+        ? 0
+        : brake > 0.05
+        ? brake * flex.pitchMax
+        : -throttle * flex.pitchMax * 0.45;
+      const targetRoll = isHeldOnGrid
+        ? 0
+        : THREE.MathUtils.clamp(
+            lateralSpeed * 0.012 + steerRef.current * Math.min(1, speedKmh / 140) * flex.rollMax,
+            -flex.rollMax,
+            flex.rollMax
+          );
+      const flexAlpha = 1 - Math.exp(-10 * visDt);
+      bodyPitchRef.current = THREE.MathUtils.lerp(bodyPitchRef.current, targetPitch, flexAlpha);
+      bodyRollRef.current = THREE.MathUtils.lerp(bodyRollRef.current, targetRoll, flexAlpha);
+      visualGroupRef.current.rotation.set(bodyPitchRef.current, 0, bodyRollRef.current);
+    }
+
+    // Update lightweight GPU-instanced particles (tire smoke, off-track dust, wall/F1 sparks)
+    const pApi = particleApiRef.current;
+    if (pApi && !isHeldOnGrid) {
+      const absLatP = Math.abs(lateralSpeed);
+      particleAccRef.current += visDt;
+      if (particleAccRef.current >= 0.036 && groundedWheels > 0) {
+        particleAccRef.current = 0;
+        const rearSmoke =
+          currentTier < 4 &&
+          speedKmh > 14 &&
+          (absLatP > 4.2 || (handbrake && speedKmh > 18) || (brake > 0.72 && forwardSpeed > 16));
+        const offTrackDust = currentTier >= 4 && speedKmh > 20;
+        if (rearSmoke || offTrackDust) {
+          for (let wi = 2; wi <= 3; wi++) {
+            const wh = wheelHitData[wi];
+            if (!wh.grounded) continue;
+            const spread = (Math.random() - 0.5) * 0.9;
+            if (rearSmoke) {
+              pApi.spawn(
+                wh.hx + spread * 0.25,
+                wh.hy + 0.16,
+                wh.hz + spread * 0.25,
+                (Math.random() - 0.5) * 1.4,
+                0.7 + Math.random() * 0.7,
+                (Math.random() - 0.5) * 1.4,
+                0.45,
+                2.1,
+                0.55 + Math.random() * 0.22,
+                0.86, 0.88, 0.90,
+                0.52,
+                0.5
+              );
+            } else {
+              const isGrass = currentTier === 4;
+              const isSand = currentTier === 5;
+              const r = isGrass ? 0.38 : isSand ? 0.78 : 0.52;
+              const g = isGrass ? 0.44 : isSand ? 0.64 : 0.48;
+              const b = isGrass ? 0.24 : isSand ? 0.38 : 0.42;
+              pApi.spawn(
+                wh.hx + spread * 0.3,
+                wh.hy + 0.18,
+                wh.hz + spread * 0.3,
+                (Math.random() - 0.5) * 2.2,
+                0.9 + Math.random() * 1.0,
+                (Math.random() - 0.5) * 2.2,
+                0.5,
+                2.4,
+                0.5 + Math.random() * 0.25,
+                r, g, b,
+                0.58,
+                -1.2
+              );
+            }
+          }
+        }
+      }
+
+      sparkAccRef.current += visDt;
+      const wallSpark = nowMs - lastWallContactMsRef.current < 140 && speedKmh > 35;
+      const f1FloorSpark =
+        carClass === 'f1' &&
+        groundedWheels >= 3 &&
+        sumHitToi / Math.max(1, groundedWheels) < 0.84 &&
+        speedKmh > 220;
+      if (sparkAccRef.current >= 0.032 && (wallSpark || f1FloorSpark)) {
+        sparkAccRef.current = 0;
+        const tSp = rb.translation();
+        const cnt = wallSpark ? 2 : 1;
+        for (let si = 0; si < cnt; si++) {
+          pApi.spawn(
+            tSp.x + (Math.random() - 0.5) * 1.2,
+            tSp.y + 0.28,
+            tSp.z + (Math.random() - 0.5) * 1.2,
+            (Math.random() - 0.5) * 9.0,
+            2.2 + Math.random() * 3.8,
+            (Math.random() - 0.5) * 9.0,
+            0.22,
+            0.05,
+            0.20 + Math.random() * 0.14,
+            1.0, 0.72, 0.22,
+            0.95,
+            -14.0
+          );
+        }
       }
     }
 
@@ -2095,6 +2409,12 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         tmpCamCarQuat.set(r.x, r.y, r.z, r.w);
       }
       tmpCamForward.set(0, 0, 1).applyQuaternion(tmpCamCarQuat).normalize();
+      liveCarMotion.x = tmpCamCarPos.x;
+      liveCarMotion.y = tmpCamCarPos.y;
+      liveCarMotion.z = tmpCamCarPos.z;
+      liveCarMotion.trackS = prevTrackSRef.current;
+      liveCarMotion.speedMs = Math.max(0, forwardSpeed);
+      liveCarMotion.active = true;
 
       if (cameraMode === 'chase') {
         const carTunnel =
@@ -2122,6 +2442,18 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
           );
         }
 
+        // Velocity look-ahead heading blend (keeps drift apexes visible!)
+        const lvCam = rb.linvel();
+        const horizSpd = Math.hypot(lvCam.x, lvCam.z);
+        if (horizSpd > 8 && forwardSpeed > 2 && !isHeldOnGrid) {
+          tmpVelDir.set(lvCam.x / horizSpd, tmpCamForward.y * 0.25, lvCam.z / horizSpd).normalize();
+          const blendWeight = 0.25 + 0.35 * Math.min(1, Math.abs(lateralSpeed) / 14);
+          tmpBlendFwd.copy(tmpCamForward).lerp(tmpVelDir, blendWeight).normalize();
+        } else {
+          tmpBlendFwd.copy(tmpCamForward);
+        }
+        camHeadingDirRef.current.lerp(tmpBlendFwd, 1 - Math.exp(-8 * visDt)).normalize();
+
         if (carTunnel) {
           computeTunnelChaseDesired(
             tmpCamCarPos,
@@ -2132,14 +2464,18 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
           );
         } else {
           const blend = tunnelBlendRef.current;
-          tmpCamOffset
-            .set(
-              0,
-              THREE.MathUtils.lerp(OUTDOOR_CHASE_HEIGHT, TUNNEL_HEIGHT, blend),
-              -THREE.MathUtils.lerp(OUTDOOR_CHASE_BACK, TUNNEL_BACK, blend)
-            )
-            .applyQuaternion(tmpCamCarQuat);
-          tmpDesiredCam.copy(tmpCamCarPos).add(tmpCamOffset);
+          const backDist = THREE.MathUtils.lerp(OUTDOOR_CHASE_BACK, TUNNEL_BACK, blend);
+          const heightOff = THREE.MathUtils.lerp(OUTDOOR_CHASE_HEIGHT, TUNNEL_HEIGHT, blend);
+          tmpCamRight.set(camHeadingDirRef.current.x, 0, camHeadingDirRef.current.z);
+          if (tmpCamRight.lengthSq() > 1e-5) {
+            tmpCamRight.normalize();
+          } else {
+            tmpCamRight.copy(tmpCamForward);
+          }
+          tmpDesiredCam
+            .copy(tmpCamCarPos)
+            .addScaledVector(tmpCamRight, -backDist);
+          tmpDesiredCam.y = tmpCamCarPos.y + heightOff;
         }
 
         if (camPosRef.current.lengthSq() === 0) camPosRef.current.copy(tmpDesiredCam);
@@ -2189,7 +2525,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         tmpLookUpOffset.set(0, THREE.MathUtils.lerp(1.5, 1.25, tunnelBlendRef.current), 0);
         tmpLookTarget
           .copy(tmpCamCarPos)
-          .addScaledVector(tmpCamForward, lookAhead)
+          .addScaledVector(camHeadingDirRef.current, lookAhead)
           .add(tmpLookUpOffset);
         if (camLookRef.current.lengthSq() === 0) camLookRef.current.copy(tmpLookTarget);
         const lookAlpha = 1 - Math.exp(-12 * visDt);
@@ -2231,6 +2567,13 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         state.camera.lookAt(tmpLookTarget);
       }
     } else {
+      const tOrb = rb.translation();
+      liveCarMotion.x = tOrb.x;
+      liveCarMotion.y = tOrb.y;
+      liveCarMotion.z = tOrb.z;
+      liveCarMotion.trackS = prevTrackSRef.current;
+      liveCarMotion.speedMs = Math.max(0, forwardSpeed);
+      liveCarMotion.active = true;
       camFovRef.current = THREE.MathUtils.lerp(camFovRef.current, 50, 1 - Math.exp(-6 * visDt));
       const perspCam = state.camera as THREE.PerspectiveCamera;
       if (perspCam && 'fov' in perspCam && Math.abs(perspCam.fov - camFovRef.current) > 0.02) {
@@ -2290,6 +2633,9 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
     const phaseChanged =
       raceStartPhaseRef.current !== lastPublishedPhaseRef.current ||
       startLightsLitRef.current !== lastPublishedLightsRef.current ||
+      drsAvailableRef.current !== lastPublishedDrsAvailRef.current ||
+      drsActiveRef.current !== lastPublishedDrsActiveRef.current ||
+      lastIsDraftingRef.current !== lastPublishedDraftingRef.current ||
       lightsOrBrakeChanged;
 
     if (phaseChanged || telemetryAccRef.current >= 0.066) {
@@ -2310,6 +2656,9 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         lastPublishedLightsRef.current = startLightsLitRef.current;
         lastPublishedHeadlightsRef.current = headlightsOnRef.current;
         lastPublishedBrakingRef.current = isBrakingNow;
+        lastPublishedDrsAvailRef.current = drsAvailableRef.current;
+        lastPublishedDrsActiveRef.current = drsActiveRef.current;
+        lastPublishedDraftingRef.current = lastIsDraftingRef.current;
         const payload: TelemetryData = {
           speedKmh: isHeldOnGrid ? 0 : Math.round(speedKmh),
           gear: gearRef.current,
@@ -2343,6 +2692,8 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
           isCharging: lastIsChargingRef.current,
           isDrafting: lastIsDraftingRef.current,
           cornerWarning: lastCornerWarningRef.current,
+          drsAvailable: drsAvailableRef.current,
+          drsActive: drsActiveRef.current,
         };
         publishTelemetry(payload);
         if (onTelemetry) onTelemetry(payload);
@@ -2386,6 +2737,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
             brakeIntensityRef={brakeLightRef}
             headlightsOn={headlightsOn}
             attackModeActiveRef={attackModeActiveRef}
+            drsActiveRef={drsActiveRef}
             enableRealLights={true}
             environmentTheme={environmentTheme}
             color={presetConfig.primaryColor}
@@ -2395,6 +2747,7 @@ export const RapierCarController: React.FC<RapierCarControllerProps> = React.mem
         </group>
       </RigidBody>
       <mesh geometry={skidResources.geo} material={skidResources.mat} frustumCulled={false} renderOrder={2} />
+      <CarParticles3D apiRef={particleApiRef} />
     </>
   );
 });

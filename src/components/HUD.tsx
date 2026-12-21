@@ -29,6 +29,8 @@ interface HUDProps {
   onResetCar: () => void;
   headlightsOn?: boolean;
   onToggleHeadlights?: () => void;
+  showRacingLine?: boolean;
+  onToggleRacingLine?: () => void;
   totalLaps?: number;
   gridSlotNumber?: number;
   waitingBannerText?: string | null;
@@ -731,7 +733,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
           </div>
         </div>
 
-        {/* Headlights & Rear Brake Light Indicators */}
+        {/* Headlights, 3D Racing Line & Rear Brake Light Indicators */}
         <div style={{ width: '100%', display: 'flex', gap: 6, marginTop: 2 }}>
           <button
             type="button"
@@ -739,7 +741,7 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
             title="Ligar/Desligar faróis dianteiros (Tecla L)"
             style={{
               flex: 1,
-              padding: '4px 8px',
+              padding: '4px 6px',
               borderRadius: 7,
               border: headlightsOn ? '1px solid rgba(250, 204, 21, 0.55)' : '1px solid rgba(148, 163, 184, 0.25)',
               background: headlightsOn ? 'rgba(250, 204, 21, 0.18)' : 'rgba(30, 41, 59, 0.75)',
@@ -752,11 +754,34 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
               transition: 'all 0.12s ease',
             }}
           >
-            {headlightsOn ? '💡 FARÓIS ON (L)' : '💡 FARÓIS OFF (L)'}
+            {headlightsOn ? '💡 FARÓIS (L)' : '💡 OFF (L)'}
           </button>
+          {props.onToggleRacingLine && (
+            <button
+              type="button"
+              onClick={props.onToggleRacingLine}
+              title="Mostrar/Esconder Linha Ideal 3D dinâmica no asfalto (Tecla G)"
+              style={{
+                flex: 1,
+                padding: '4px 6px',
+                borderRadius: 7,
+                border: props.showRacingLine ? '1px solid rgba(52, 211, 153, 0.65)' : '1px solid rgba(148, 163, 184, 0.25)',
+                background: props.showRacingLine ? 'rgba(16, 185, 129, 0.18)' : 'rgba(30, 41, 59, 0.75)',
+                color: props.showRacingLine ? '#6ee7b7' : '#64748b',
+                fontSize: 9.5,
+                fontWeight: 900,
+                letterSpacing: '0.03em',
+                cursor: 'pointer',
+                boxShadow: props.showRacingLine ? '0 0 10px rgba(16, 185, 129, 0.22)' : 'none',
+                transition: 'all 0.12s ease',
+              }}
+            >
+              {props.showRacingLine ? '🛣️ LINHA (G)' : '🛣️ OFF (G)'}
+            </button>
+          )}
           <div
             style={{
-              padding: '4px 10px',
+              padding: '4px 8px',
               borderRadius: 7,
               border: isBraking ? '1px solid rgba(248, 113, 113, 0.8)' : '1px solid rgba(148, 163, 184, 0.2)',
               background: isBraking ? 'rgba(239, 68, 68, 0.35)' : 'rgba(30, 41, 59, 0.65)',
@@ -866,6 +891,58 @@ export const HUD: React.FC<HUDProps> = React.memo((props) => {
             </div>
           </div>
         </div>
+
+        {/* Aero Status Badges (DRS for F1 + Universal Slipstream Vácuo) */}
+        {(store.drsActive || store.drsAvailable || store.isDrafting) && (
+          <div style={{ width: '100%', display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 2 }}>
+            {store.drsActive ? (
+              <span style={{
+                flex: 1,
+                textAlign: 'center',
+                fontSize: 9.5,
+                fontWeight: 900,
+                padding: '3px 7px',
+                borderRadius: 6,
+                background: 'rgba(16, 185, 129, 0.28)',
+                color: '#6ee7b7',
+                border: '1px solid rgba(52, 211, 153, 0.85)',
+                boxShadow: '0 0 14px rgba(16, 185, 129, 0.45)',
+              }}>
+                🟢 DRS ATIVO
+              </span>
+            ) : store.drsAvailable ? (
+              <span style={{
+                flex: 1,
+                textAlign: 'center',
+                fontSize: 9.5,
+                fontWeight: 900,
+                padding: '3px 7px',
+                borderRadius: 6,
+                background: 'rgba(245, 158, 11, 0.22)',
+                color: '#fde68a',
+                border: '1px solid rgba(251, 191, 36, 0.7)',
+              }}>
+                ⚡ DRS PRONTO (E)
+              </span>
+            ) : null}
+            {store.isDrafting && (
+              <span style={{
+                flex: 1,
+                textAlign: 'center',
+                fontSize: 9.5,
+                fontWeight: 900,
+                padding: '3px 7px',
+                borderRadius: 6,
+                background: 'rgba(56, 189, 248, 0.24)',
+                color: '#bae6fd',
+                border: '1px solid rgba(56, 189, 248, 0.65)',
+                boxShadow: '0 0 12px rgba(56, 189, 248, 0.35)',
+              }}>
+                💨 VÁCUO
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Formula E Battery & Engine/Tire Health Bars */}
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 5, marginTop: 4 }}>
