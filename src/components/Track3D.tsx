@@ -699,16 +699,16 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
     const suppressCurbsL: boolean[] = new Array(N).fill(false);
     const suppressCurbsR: boolean[] = new Array(N).fill(false);
 
-    const distToSeg2D = (px: number, pz: number, ax: number, az: number, bx: number, bz: number): number => {
+    const distToSeg2DWithT = (px: number, pz: number, ax: number, az: number, bx: number, bz: number): { d: number; t: number } => {
       const dx = bx - ax;
       const dz = bz - az;
       const lenSq = dx * dx + dz * dz;
-      if (lenSq < 1e-6) return Math.hypot(px - ax, pz - az);
+      if (lenSq < 1e-6) return { d: Math.hypot(px - ax, pz - az), t: 0 };
       const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
-      return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+      return { d: Math.hypot(px - (ax + t * dx), pz - (az + t * dz)), t };
     };
 
-    // Detetar e abrir bermas/muros da pista principal onde qualquer ramal/estrada ou box se liga!
+    // Detetar e abrir bermas/muros da pista principal onde qualquer ramal/estrada ou box se liga AO MESMO NÍVEL!
     for (let i = 0; i < N; i++) {
       const f = frames[i];
       const hw = f.cross.halfWidth;
@@ -717,26 +717,38 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       const pWallCheckL = f.pos.clone().add(f.side.clone().multiplyScalar(hw + 6.5));
       const pWallCheckR = f.pos.clone().sub(f.side.clone().multiplyScalar(hw + 6.5));
 
-      // 1. Verificar proximidade a ramais (branches) ao longo de TODA a extensão
+      // 1. Verificar proximidade a ramais (branches) ao longo de TODA a extensão (apenas no mesmo nível)
       if (branches && branches.length > 0) {
         for (const b of branches) {
           if (!b.points || b.points.length < 2) continue;
           for (let k = 0; k < b.points.length - 1; k++) {
             const pA = b.points[k];
             const pB = b.points[k + 1];
+            const yA = pA.z ?? 0;
+            const yB = pB.z ?? 0;
             const bHw = Math.max(pA.width || 18, pB.width || 18) / 2;
 
-            const dL = distToSeg2D(pL.x, pL.z, pA.x, pA.y, pB.x, pB.y);
-            const dWallL = distToSeg2D(pWallCheckL.x, pWallCheckL.z, pA.x, pA.y, pB.x, pB.y);
-            if (dL < bHw - 0.2 || dWallL < bHw + 6.0) {
+            const rL = distToSeg2DWithT(pL.x, pL.z, pA.x, pA.y, pB.x, pB.y);
+            const rWallL = distToSeg2DWithT(pWallCheckL.x, pWallCheckL.z, pA.x, pA.y, pB.x, pB.y);
+            const segYL = yA + rL.t * (yB - yA);
+            const segYWL = yA + rWallL.t * (yB - yA);
+            if (
+              (rL.d < bHw - 0.2 && Math.abs(f.pos.y - segYL) <= 2.2) ||
+              (rWallL.d < bHw + 6.0 && Math.abs(f.pos.y - segYWL) <= 2.2)
+            ) {
               suppressWallL[i] = true;
               suppressCurbsL[i] = true;
               scaleLArray[i] = 0;
             }
 
-            const dR = distToSeg2D(pR.x, pR.z, pA.x, pA.y, pB.x, pB.y);
-            const dWallR = distToSeg2D(pWallCheckR.x, pWallCheckR.z, pA.x, pA.y, pB.x, pB.y);
-            if (dR < bHw - 0.2 || dWallR < bHw + 6.0) {
+            const rR = distToSeg2DWithT(pR.x, pR.z, pA.x, pA.y, pB.x, pB.y);
+            const rWallR = distToSeg2DWithT(pWallCheckR.x, pWallCheckR.z, pA.x, pA.y, pB.x, pB.y);
+            const segYR = yA + rR.t * (yB - yA);
+            const segYWR = yA + rWallR.t * (yB - yA);
+            if (
+              (rR.d < bHw - 0.2 && Math.abs(f.pos.y - segYR) <= 2.2) ||
+              (rWallR.d < bHw + 6.0 && Math.abs(f.pos.y - segYWR) <= 2.2)
+            ) {
               suppressWallR[i] = true;
               suppressCurbsR[i] = true;
               scaleRArray[i] = 0;
@@ -745,22 +757,26 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
         }
       }
 
-      // 2. Verificar proximidade à Pit Lane
+      // 2. Verificar proximidade à Pit Lane (apenas no mesmo nível)
       if (pitSpline && pitSpline.length >= 2) {
         for (let k = 0; k < pitSpline.length - 1; k++) {
           const pA = pitSpline[k];
           const pB = pitSpline[k + 1];
+          const yA = pA.z ?? 0;
+          const yB = pB.z ?? 0;
           const pitHw = Math.max(pA.width || 8.5, pB.width || 8.5) / 2;
 
-          const dL = distToSeg2D(pL.x, pL.z, pA.x, pA.y, pB.x, pB.y);
-          if (dL < pitHw + 3.0) {
+          const rL = distToSeg2DWithT(pL.x, pL.z, pA.x, pA.y, pB.x, pB.y);
+          const segYL = yA + rL.t * (yB - yA);
+          if (rL.d < pitHw + 3.0 && Math.abs(f.pos.y - segYL) <= 2.2) {
             suppressWallL[i] = true;
             suppressCurbsL[i] = true;
             scaleLArray[i] = 0;
           }
 
-          const dR = distToSeg2D(pR.x, pR.z, pA.x, pA.y, pB.x, pB.y);
-          if (dR < pitHw + 3.0) {
+          const rR = distToSeg2DWithT(pR.x, pR.z, pA.x, pA.y, pB.x, pB.y);
+          const segYR = yA + rR.t * (yB - yA);
+          if (rR.d < pitHw + 3.0 && Math.abs(f.pos.y - segYR) <= 2.2) {
             suppressWallR[i] = true;
             suppressCurbsR[i] = true;
             scaleRArray[i] = 0;
@@ -776,10 +792,14 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
     let pitEntryTrackIdx = -1;
     let pitExitTrackIdx = -1;
     let pitZoneLength = 0;
+    const pitAvgY =
+      pitSpline && pitSpline.length >= 2
+        ? ((pitSpline[0].z ?? 0) + (pitSpline[pitSpline.length - 1].z ?? 0)) * 0.5
+        : 0;
 
     if (pitSpline && pitSpline.length >= 2) {
-      pPitEntry = new THREE.Vector3(pitSpline[0].x, pitSpline[0].z, pitSpline[0].y);
-      pPitExit = new THREE.Vector3(pitSpline[pitSpline.length - 1].x, pitSpline[pitSpline.length - 1].z, pitSpline[pitSpline.length - 1].y);
+      pPitEntry = new THREE.Vector3(pitSpline[0].x, pitSpline[0].z ?? 0, pitSpline[0].y);
+      pPitExit = new THREE.Vector3(pitSpline[pitSpline.length - 1].x, pitSpline[pitSpline.length - 1].z ?? 0, pitSpline[pitSpline.length - 1].y);
 
       let minDStart = Infinity;
       let minDEnd = Infinity;
@@ -804,9 +824,10 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
         pitZoneLength = len;
 
         // FUSÃO & ABERTURA DA PISTA NA BOX:
-        // Suprimir muros da pista principal apenas na extensão da reta da box
+        // Suprimir muros da pista principal apenas na extensão da reta da box (e ao mesmo nível)
         for (let p = 0; p <= pitZoneLength; p++) {
           const frameIdx = (pitEntryTrackIdx + p) % N;
+          if (Math.abs(frames[frameIdx].pos.y - pitAvgY) > 2.8) continue;
           if (pitIsOnLeftSide) {
             suppressWallL[frameIdx] = true;
           } else {
@@ -840,7 +861,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       let sR = scaleRArray[i];
       if (suppressCurbsL[i]) sL = 0;
       if (suppressCurbsR[i]) sR = 0;
-      if (pitEntryTrackIdx >= 0 && pitZoneLength > 0) {
+      if (pitEntryTrackIdx >= 0 && pitZoneLength > 0 && Math.abs(f.pos.y - pitAvgY) <= 2.8) {
         const relIdx = (i - pitEntryTrackIdx + N) % N;
         if (relIdx <= pitZoneLength) {
           if (pitIsOnLeftSide) sL = 0;
@@ -938,7 +959,7 @@ export const Track3D: React.FC<Track3DProps> = React.memo(({
       let sR = scaleRArray[i];
       if (suppressCurbsL[i]) sL = 0;
       if (suppressCurbsR[i]) sR = 0;
-      if (pitEntryTrackIdx >= 0 && pitZoneLength > 0) {
+      if (pitEntryTrackIdx >= 0 && pitZoneLength > 0 && Math.abs(f.pos.y - pitAvgY) <= 2.8) {
         const relIdx = (i - pitEntryTrackIdx + N) % N;
         if (relIdx <= pitZoneLength) {
           if (pitIsOnLeftSide) sL = 0;

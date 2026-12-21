@@ -181,6 +181,9 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
           const mNext = (m + 1) % mainSpline.length;
           const mNode = mainSpline[m];
           const mNextNode = mainSpline[mNext];
+          const mSegMinY = Math.min(mNode.z ?? 0, mNextNode.z ?? 0);
+          const mSegMaxY = Math.max(mNode.z ?? 0, mNextNode.z ?? 0);
+          if (pCurr.y < mSegMinY - 2.4 || pCurr.y > mSegMaxY + 2.4) continue;
           const segHw = Math.max(mNode.width || 18, mNextNode.width || 18) / 2;
 
           const dRoadL = distToSeg2D(pRoadL.x, pRoadL.z, mNode.x, mNode.y, mNextNode.x, mNextNode.y);
@@ -223,6 +226,7 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
         let bestM = -1;
         let bestDist = Infinity;
         for (let m = 0; m < mainSpline.length; m++) {
+          if (Math.abs((mainSpline[m].z ?? 0) - (curr.z ?? 0)) > 2.5) continue;
           const d = Math.hypot(mainSpline[m].x - curr.x, mainSpline[m].y - curr.y);
           if (d < bestDist) {
             bestDist = d;
@@ -551,6 +555,7 @@ function distToSeg2D(px: number, pz: number, ax: number, az: number, bx: number,
               if (usedMainTransitions.has(key)) continue;
 
               const M_cand = mWall[m];
+              if (Math.abs(M_cand.y - B_pos.y) > 2.5) continue;
               const d = Math.hypot(M_cand.x - B_pos.x, M_cand.z - B_pos.z);
               if (d < bestDist) {
                 bestDist = d;
